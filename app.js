@@ -65,7 +65,7 @@ function award(x, ...won) {
 }
 
 // ---------- synchronisation entre appareils ----------
-const LOCAL = true;
+const LOCAL = true, WEB = /^https?:/.test(location.protocol) && 'CompressionStream' in window;
 const say = t => { $('#st').textContent = t };
 const mark = () => {};
 const sync = () => { try { localStorage.setItem('vocab.ok', '1'); say('Ta progression reste sur cet appareil. Rien n’est envoyé sur internet.') } catch { say('Ton navigateur bloque l’enregistrement : ta progression sera perdue à la fermeture.') } navigator.storage?.persist?.() };
@@ -191,7 +191,7 @@ const V = {
   app: () => shell(`<h1>Installer et sauvegarder</h1>${location.protocol === 'file:' ? '<p>Tu utilises Quizy depuis un dossier de ton ordinateur : elle marche sans internet. Garde ce dossier au même endroit pour ne pas perdre ta progression. L’installation sur téléphone demande la version en ligne.</p>' : standalone() ? '<p>Quizy est installée sur cet appareil et marche sans internet.</p>' : `<p>Installe Quizy pour l’ouvrir comme une vraie application, même sans internet.</p>${prompt ? '<div><button class="main" data-a="install">Installer Quizy</button></div>' : ''}${HOW.map(([a, b]) => `<div class="how"><b>${a}</b><span>${b}</span></div>`).join('')}`}
 <h2>Changer d’appareil</h2><p>Ta progression et tes listes sont gardées sur cet appareil seulement. Pour les emmener ailleurs, enregistre une sauvegarde ici, puis ouvre-la dans Quizy sur l’autre appareil.</p><div class="row"><button data-a="backup">Enregistrer une sauvegarde</button><label class="file">Ouvrir une sauvegarde<input type="file" id="bk" accept=".json,application/json"></label></div>${st.msg ? `<p role="status"><b>${st.msg}</b></p>` : ''}`),
   home() {
-    if (!lists().length) return shell(`<div class="resume"><div><h1>Bienvenue dans Quizy</h1><p>Ajoute tes mots, puis apprends-les avec des cartes, des séries, un test noté et un jeu.</p><button class="main" data-a="new">Créer ma première liste</button></div>${mascot('ok')}</div>${LOCAL ? `<div class="phone"><button data-a="app">${I.down} Installer et sauvegarder</button></div>` : ''}`);
+    if (!lists().length) return shell(`<div class="resume"><div><h1>Bienvenue dans Quizy</h1><p>Ajoute tes mots, puis apprends-les avec des cartes, des séries, un test noté et un jeu.</p><button class="main" data-a="new">Ajouter ma première liste</button><p class="mute">Depuis Quizlet, un copier-coller suffit.</p></div>${mascot('ok')}</div>${LOCAL ? `<div class="phone"><button data-a="app">${I.down} Installer et sauvegarder</button></div>` : ''}`);
     const l = L(), p = pct(l), d = Object.values(byId).filter(c => due(c.id)).length;
     return shell(`${dayCard()}<h2>Reprendre</h2><div class="resume"><div><h1>${esc(title(l))}</h1><div class="bar"><i style="width:${p}%"></i></div><p class="mute">${p} % maîtrisé${d ? `, ${d} mots à revoir aujourd’hui` : ''}</p><div class="row"><button class="main" data-a="go">Continuer</button><button data-a="path">Voir le parcours</button></div></div>${mascot(p === 100 ? 'top' : 'ok')}</div>
 <h2>Tes listes</h2><div class="sets">${lists().map(b => `<button data-a="pick" data-id="${b.id}">${I.set}<span><b>${esc(title(b))}</b><small>${b.cards.length} termes, ${pct(b)} % maîtrisé</small></span></button>`).join('')}</div>${LOCAL ? `<div class="phone"><button data-a="app">${I.down} Installer et sauvegarder</button></div>` : ''}`)
@@ -218,9 +218,9 @@ const V = {
 <div class="opt"><label>Sens<select id="dir">${opt([['fe', 'Français → anglais'], ['ef', 'Anglais → français'], ['mix', 'Les deux mélangés']], st.dir)}</select></label><label>Questions du mode Apprendre<select id="kind">${opt([['mix', 'Choix multiple, puis écrit'], ['qcm', 'Choix multiple seulement'], ['write', 'Écrit seulement']], st.kind)}</select></label></div>
 <div class="row sp th"><h2>Termes de cette liste (${l.cards.length})</h2><span class="seg"><button data-a="onlyall" aria-pressed="${!st.only}">Tous</button><button data-a="onlystar" aria-pressed="${!!st.only}">Étoilés</button></span></div>
 ${g(1, 'En cours d’apprentissage', 'Tu as commencé à apprendre ces termes. Continue comme ça !') + g(0, 'Pas encore étudiés', 'Tu n’as pas encore étudié ces termes.') + g(2, 'Maîtrisés', 'Tu connais ces termes. Ils reviendront pour une révision.') || '<p class="mute">Aucun terme étoilé dans cette liste.</p>'}
-<div class="row" style="margin-top:28px">${st.sure === 'share' ? `<span>Envoie cette liste à un ami. Ta progression n’est pas dedans.</span>${LOCAL ? '<button class="main" data-a="send">Envoyer le fichier</button>' : ''}<button ${LOCAL ? '' : 'class="main" '}data-a="cplist">Copier le texte</button><button data-a="noo">Fermer</button><p class="mute" role="status" style="flex-basis:100%">${st.msg || 'Ton ami ouvre Quizy, clique sur « Créer », puis ouvre le fichier ou colle le texte.'}</p>` : st.sure ? `<span>${st.sure === 'del' ? 'Supprimer cette liste ?' : 'Remettre la progression de cette liste à zéro ?'}</span><button class="bad" data-a="yes">Oui</button><button data-a="noo">Non</button>` : `<button data-a="share">Partager la liste</button><button data-a="reset">Remettre à zéro</button>${mine ? '<button data-a="del">Supprimer la liste</button>' : ''}`}</div>`)
+<div class="row" style="margin-top:28px">${st.sure === 'share' ? `<span>Envoie cette liste à un ami. Ta progression n’est pas dedans.</span>${WEB ? '<button class="main" data-a="link">Envoyer un lien</button>' : ''}${LOCAL ? `<button ${WEB ? '' : 'class="main" '}data-a="send">Envoyer le fichier</button>` : ''}<button ${LOCAL ? '' : 'class="main" '}data-a="cplist">Copier le texte</button><button data-a="noo">Fermer</button><p class="mute" role="status" style="flex-basis:100%">${st.msg || 'Ton ami ouvre Quizy, clique sur « Créer », puis ouvre le fichier ou colle le texte.'}</p>` : st.sure ? `<span>${st.sure === 'del' ? 'Supprimer cette liste ?' : 'Remettre la progression de cette liste à zéro ?'}</span><button class="bad" data-a="yes">Oui</button><button data-a="noo">Non</button>` : `<button data-a="share">Partager la liste</button><button data-a="reset">Remettre à zéro</button>${mine ? '<button data-a="del">Supprimer la liste</button>' : ''}`}</div>`)
   },
-  new: () => `${head('Nouvelle liste')}<form class="w q" id="fnew" style="padding-bottom:30px"><div class="row"><label class="file">Ouvrir une liste reçue<input type="file" id="lf" accept=".txt,text/plain"></label><span class="mute">ou écris la tienne ci-dessous</span></div><label>Nom de la liste<input id="nm" required maxlength="60" value="${esc(st.s.nm)}"></label><label>Tes mots, un par ligne : anglais, puis français<textarea id="tx" rows="11" required placeholder="to hire = engager&#10;wage = salaire">${esc(st.s.tx)}</textarea></label><label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="inv" style="width:20px;height:20px;flex:none">Dans mon texte, le français est écrit en premier</label><p class="mute">Sépare les deux avec une tabulation, « = » ou « ; ». Pour une liste Quizlet à toi, ouvre son menu, choisis Exporter et colle le texte ici.</p>${st.s.err ? `<p class="bad fb">${st.s.err}</p>` : ''}<button class="main">Créer la liste</button><details><summary>Tes mots sont sur une feuille ?</summary><p>Prends-la en photo, puis envoie la photo à une IA comme Claude avec ce message. Relis la réponse et colle-la ici.</p><pre id="ask">${ASK}</pre><button type="button" data-a="copy">Copier le message</button></details></form>`,
+  new: () => `${head('Nouvelle liste')}<form class="w q" id="fnew" style="padding-bottom:30px">${st.s.got ? '<p><b>Un ami t’a envoyé cette liste.</b> Vérifie-la, puis clique sur « Créer la liste ».</p>' : `<div class="how2"><b>Ta liste est sur Quizlet ?</b><ol><li>Ouvre la liste sur quizlet.com, dans un navigateur (pas dans l’application).</li><li>En bas de la liste, clique sur « Afficher plus » si le bouton est là.</li><li>Sélectionne toute la page (Ctrl + A, ou ⌘ + A sur Mac) et copie-la (Ctrl + C, ou ⌘ + C).</li><li>Colle tout ici. Quizy trouve les mots et le nom de la liste.</li></ol></div><div class="row"><label class="file">Ouvrir une liste reçue<input type="file" id="lf" accept=".txt,.csv,.tsv,text/plain"></label></div>`}<label>Colle ton texte ici, ou écris un mot par ligne<textarea id="tx" rows="8" required placeholder="to hire = engager&#10;wage = salaire">${esc(st.s.tx)}</textarea></label><label>Nom de la liste<input id="nm" required maxlength="60" value="${esc(st.s.nm)}"></label><div id="pv">${preview()}</div>${st.s.err ? `<p class="bad fb">${st.s.err}</p>` : ''}<button class="main">Créer la liste</button><details><summary>Tes mots sont sur une feuille ?</summary><p>Prends-la en photo, puis envoie la photo à une IA comme Claude avec ce message. Relis la réponse et colle-la ici.</p><pre id="ask">${ASK}</pre><button type="button" data-a="copy">Copier le message</button></details></form>`,
   learn() {
     const s = st.s;
     if (s.end) return `${head('Apprendre', 100)}<div class="w q"><h1>${s.only ? 'Erreurs revues' : 'Rien à réviser ici pour l’instant'}</h1><p>${s.only ? 'Tu as repassé tous ces mots.' : (s.step != null ? 'Tous les mots de cette étape sont maîtrisés' : 'Tous les mots de cette liste sont maîtrisés') + '. Ils reviendront tout seuls après 1, 3, 7, puis 16 jours.'}</p><button class="main" data-a="quit" data-focus>Retour à la liste</button></div>`;
@@ -267,6 +267,50 @@ const lesson = i => start('learn', { step: i, back: 'path' });
 // Une liste partagée est un simple texte : « # Quizy : nom », puis un mot par ligne avec une tabulation
 const HEAD = /^\s*# Quizy : (.*)$/m, one = x => x.replace(/\s+/g, ' ').trim();
 const asText = l => ['# Quizy : ' + one(title(l)), ...l.cards.map(c => one(c.en) + '\t' + one(c.fr))].join('\n') + '\n';
+// Lit un texte collé : liste Quizy, export Quizlet, page Quizlet copiée en entier, ou lignes « anglais = français »
+const PAGE = /^.*(?:Termes dans cette liste|Terms in this set|Begrippen in deze set) ?\((\d+)\).*$/im;
+const JUNK = /^(cliquez sur la carte.*|click the card.*|(en cours d.apprentissage|pas encore étudiés?|maîtrisés?|still learning|not studied|mastered) ?\(\d+\)|(vous|tu) (avez commencé|as commencé|n.avez pas encore|n.as pas encore) .*(termes?|ça) ?!?\.?|you(.ve| have)( begun|n.t| not).* terms?.*|sélectionne[rz]? ces \d+|select these \d+)$/i;
+const STOP = /^(afficher (plus|moins)|voir (plus|moins)|see (more|less)|show (more|less)|à propos de quizlet|about quizlet|listes également étudiées|les étudiants ont également étudié.*|students also (studied|viewed)|questions de révision pour cette liste)$/i;
+const TITLE = /\n([^\n]+)\n\s*(?:(?:Groupes|Groups|Enregistrer|Save|Partager|Share|Enregistrée|Saved)\s*\n\s*)*(?:Cartes|Flashcards)\s*\n\s*(?:Apprendre|Learn)\s*\n/;
+function read(text) {
+  let t = '\n' + text.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ') + '\n', name = '', want = 0, skip = 0; const h = t.match(HEAD), q = t.match(PAGE);
+  if (h) { name = h[1]; t = t.replace(HEAD, '') }
+  if (q) { want = +q[1]; const m = t.slice(0, q.index).match(TITLE); if (m) name = m[1]; t = t.slice(q.index + q[0].length) }
+  let L = t.split('\n').map(x => x.replace(/^ +| +$/g, '')); const full = x => x.trim();
+  L = L.filter(x => !JUNK.test(x.trim()));
+  const end = L.findIndex((x, i) => STOP.test(x.trim()) || q && /^(à propos|about us|about)$/i.test(x.trim()) && /quizlet/i.test(L.slice(i + 1).find(full) || '')); if (end >= 0) L = L.slice(0, end);
+  const N = L.filter(full), tab = /^\s*([^\t]*[^\t\s])\s*\t+\s*(\S.*)$/, sep = /^(.+?)\s*(?: = |;|=| [-–:] )\s*(.+)$/, rows = [], nt = N.filter(x => tab.test(x)).length, both = N.filter(x => tab.test(x) || sep.test(x)).length;
+  if (!q && nt && nt >= N.length * (both > N.length * .9 ? .5 : .3)) for (const x of N) { const m = x.match(tab); if (m) rows.push([m[1], m[2]]); else if (rows.length) rows[rows.length - 1][1] += ' ' + x; else skip++ }
+  else if (!q && both >= N.length * .6) for (const x of N) { const m = x.match(tab) || x.trim().match(sep); m ? rows.push([m[1], m[2]]) : skip++ }
+  else {
+    const paren = x => /^(\(.*\)|=>.*)$/.test(x.trim());
+    let B = L.join('\n').split(/\n\s*\n\s*\n+/).map(b => b.split('\n').filter(full)).filter(b => b.length);
+    B = B.reduce((a, b) => { const p = a[a.length - 1]; if (p && p.length === 1 && paren(b[0]) && b.length > 1) { p[0] += ' ' + b[0]; p.push(...b.slice(1)) } else a.push([...b]); return a }, []);
+    if (B.length > 1 && B.filter(b => b.length > 1 && b.length < 6).length >= B.length * .9) for (const b of B) b.length > 1 ? rows.push([b[0], b.slice(1).join(' ')]) : skip++;
+    else {
+      const n = [...N]; for (let i = 1; i < n.length && (want ? n.length !== 2 * want : n.length % 2); i++) if (paren(n[i])) { n[i - 1] += ' ' + n[i]; n.splice(i--, 1) }
+      for (let i = 0; i + 1 < n.length && !(want && rows.length >= want); i += 2) rows.push([n[i], n[i + 1]]); if (n.length % 2) skip++;
+    }
+  }
+  const out = rows.map(r => r.map(one)).filter(r => r[0] && r[1]).slice(0, 1000);
+  const fr = k => out.filter(r => /[éèêàçùœîôâû]|^(les?|la|une?|des|du|se) |^(l|s|d)['’]/i.test(r[k])).length;
+  return { name: one(name).slice(0, 60), want, skip, rows: out, inv: !h && fr(0) > 2 * fr(1) + 1 };
+}
+const pairs = s => { const r = read(s.tx), inv = s.inv ?? r.inv; return { ...r, inv, rows: r.rows.map(([a, b], i) => inv !== !!s.sw?.[i] ? { en: b, fr: a } : { en: a, fr: b }) } };
+function preview() {
+  const s = st.s; if (!s.tx.trim()) return ''; const r = pairs(s), n = r.rows.length; if (!n) return '<p class="mute">Aucun mot reconnu pour l’instant.</p>';
+  const warn = r.want > n ? `La liste Quizlet a ${r.want} mots, mais ton texte en contient ${n}. Dans Quizlet, clique sur « Afficher plus » en bas de la liste, puis recopie la page.` : r.skip ? `${r.skip} ligne${r.skip > 1 ? 's' : ''} sans traduction : vérifie que les mots sont bien en face l’un de l’autre.` : '';
+  return `<div class="row sp"><h2 role="status">${n > 1 ? n + ' mots reconnus' : '1 mot reconnu'}</h2><button type="button" data-a="inv">Inverser les deux colonnes</button></div>${warn ? `<p class="bad fb">${warn}</p>` : ''}<div class="pv"><div class="pvr"><b>Anglais</b><b>Français</b><span></span></div>${r.rows.map((x, i) => `<div class="pvr"><span>${esc(x.en)}</span><span>${esc(x.fr)}</span><button type="button" class="ic" data-a="sw1" data-i="${i}" aria-label="Inverser cette ligne">⇄</button></div>`).join('')}</div>`;
+}
+const fill = () => { const s = st.s, r = read(s.tx); if (r.name && (!s.nm || s.nm === s.auto)) $('#nm').value = s.nm = s.auto = r.name; $('#pv').innerHTML = preview() };
+// Lien de partage : la liste est compressée dans l'adresse, après le #, et n'est jamais envoyée à un serveur
+const squash = async (d, C) => new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new C('deflate-raw'))).arrayBuffer());
+async function toLink(l) { const z = await squash(new TextEncoder().encode(asText(l)), CompressionStream); let b = ''; z.forEach(x => b += String.fromCharCode(x)); return location.origin + location.pathname + '#liste=' + btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }
+async function fromLink() {
+  const m = location.hash.match(/^#liste=([\w-]+)/); if (!m) return; history.replaceState(null, '', location.pathname + location.search);
+  const s = { nm: '', tx: '' }; try { s.tx = new TextDecoder().decode(await squash(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), DecompressionStream)).slice(0, 300000); s.nm = s.auto = read(s.tx).name; s.got = true } catch { s.err = 'Ce lien est incomplet ou ton navigateur est trop ancien. Demande à ton ami de t’envoyer le fichier.' }
+  start('new', s);
+}
 const A = {
   path() { Object.assign(st, { v: 'path', s: null, q: '' }); go(); $('.here')?.scrollIntoView({ block: 'center' }) }, game() { Object.assign(st, { v: 'game', s: null, q: '' }); go() }, step(d) { lesson(+d.i) },
   go() { const i = nextStep(L()); i < 0 ? A.path() : lesson(i) }, final() { start('testcfg', { back: 'path' }) },
@@ -294,6 +338,9 @@ const A = {
   opt(d) { const s = st.s, o = s.q.opts[d.i]; if (!s.res && o != null) grade(o === ans(s.q) ? 1 : 0, o) }, idk() { if (!st.s.res) grade(0, '') },
   next() { const s = st.s; if (s.res) { s.i++; nextQ(); go() } },
   right() { const s = st.s, id = s.q.id; s.queue.pop(); s.miss = s.queue.indexOf(id) < s.i ? s.miss : s.miss.filter(x => x !== id); P[id] = s.old; s.combo = s.lost || 0; grade(1, s.res.given) },
+  inv() { st.s.inv = !pairs(st.s).inv; $('#pv').innerHTML = preview() },
+  sw1(d) { const w = st.s.sw ||= {}, y = $('.pv').scrollTop; w[d.i] = !w[d.i]; $('#pv').innerHTML = preview(); $('.pv').scrollTop = y },
+  async link() { try { const u = await toLink(L()); if (matchMedia('(pointer:coarse)').matches && navigator.share) { try { await navigator.share({ title: 'Quizy : ' + title(L()), url: u }); st.msg = 'Lien envoyé.' } catch (e) { if (e.name === 'AbortError') return; throw e } } else { await navigator.clipboard.writeText(u); st.msg = 'Lien copié. Ton ami clique dessus et la liste s’ouvre dans son Quizy.' } } catch { st.msg = 'Le lien n’a pas pu être créé. Utilise le fichier ou le texte.' } draw() },
   share() { st.sure = 'share'; st.msg = ''; draw() },
   async cplist() { try { await navigator.clipboard.writeText(asText(L())); st.msg = 'Texte copié. Colle-le dans un message à ton ami.' } catch { const t = document.createElement('textarea'); t.value = asText(L()); document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); st.msg = ok ? 'Texte copié. Colle-le dans un message à ton ami.' : 'Ton navigateur bloque la copie.' } draw() },
   async send() {
@@ -309,15 +356,15 @@ const A = {
   }
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a](b.dataset) });
-document.addEventListener('input', e => { const t = e.target; if (t.id === 'find') { st.q = t.value; if (st.q.trim()) $('#main').innerHTML = found(); else { draw(); $('#find').focus() } } if (t.id === 'aw') st.s.text = t.value; if (t.dataset.t) st.s.ans[t.dataset.t] = t.value; if (t.id === 'nm' || t.id === 'tx') st.s[t.id] = t.value; if (t.id === 'tx' && !st.s.nm) { const m = t.value.match(HEAD); if (m) $('#nm').value = st.s.nm = m[1].slice(0, 60) } });
-document.addEventListener('change', e => { const t = e.target; if (t.id === 'goal' || t.id === 'snd') { G[t.id] = +t.value; G.gu = Date.now(); keepG(); if (t.id === 'snd') beep(1); t.blur(); return draw() } if (t.id === 'lf' && t.files[0]) return t.files[0].text().then(x => { if (st.v !== 'new') return; const m = x.match(HEAD); st.s.tx = x.replace(HEAD, '').trim(); st.s.nm = (m ? m[1] : t.files[0].name.replace(/\.\w+$/, '')).slice(0, 60); st.s.err = ''; draw() }); if (t.id === 'bk' && t.files[0]) return restore(t.files[0]); if (t.id === 'dir' || t.id === 'kind') { st[t.id] = t.value; keep(); t.blur(); if ($('#face')) $('#face').innerHTML = face() } });
+document.addEventListener('input', e => { const t = e.target; if (t.id === 'find') { st.q = t.value; if (st.q.trim()) $('#main').innerHTML = found(); else { draw(); $('#find').focus() } } if (t.id === 'aw') st.s.text = t.value; if (t.dataset.t) st.s.ans[t.dataset.t] = t.value; if (t.id === 'nm' || t.id === 'tx') st.s[t.id] = t.value; if (t.id === 'tx') { st.s.sw = {}; st.s.inv = undefined; clearTimeout(fill.t); fill.t = setTimeout(() => st.v === 'new' && fill(), 120) } });
+document.addEventListener('change', e => { const t = e.target; if (t.id === 'goal' || t.id === 'snd') { G[t.id] = +t.value; G.gu = Date.now(); keepG(); if (t.id === 'snd') beep(1); t.blur(); return draw() } if (t.id === 'lf' && t.files[0]) return t.files[0].text().then(x => { if (st.v !== 'new') return; Object.assign(st.s, { tx: x.trim(), sw: {}, inv: undefined, err: '' }); st.s.nm = st.s.auto = (read(x).name || t.files[0].name.replace(/\.\w+$/, '')).slice(0, 60); draw() }); if (t.id === 'bk' && t.files[0]) return restore(t.files[0]); if (t.id === 'dir' || t.id === 'kind') { st[t.id] = t.value; keep(); t.blur(); if ($('#face')) $('#face').innerHTML = face() } });
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target.id, s = st.s;
   if (f === 'fw' && !s.res && s.text.trim()) grade(check(s.text, s.q), s.text.trim());
   if (f === 'ftest') { const n = +$('#tn').value, k = $('#tk').value, C = L().cards, ty = ['write', 'qcm', 'write', 'tf']; start('test', { back: s.back, qs: shuf(C).slice(0, n).map((c, i) => mk(c.id, k === 'mix' ? ty[i % 4] : k, C)), ans: Array(n).fill('') }) }
   if (f === 'fgo' && !s.done) { s.ok = s.qs.map((q, i) => q.type === 'write' ? !!check(s.ans[i], q) : q.type === 'tf' ? s.ans[i] === String(q.truth) : s.ans[i] === ans(q)); s.qs.forEach((q, i) => { if (!s.ok[i] && pr(q.id).l > 1) up(q.id, { l: 1 }) }); s.done = true; const g = s.ok.filter(Boolean).length, note = Math.round(g / s.qs.length * 200) / 10, top = note >= 16 && s.qs.length > 9; s.gain = g + (top ? 5 : 0); if (s.qs.length >= Math.min(20, L().cards.length)) G.t[st.list] = Math.max(G.t[st.list] || 0, note); if (top) party(); award(s.gain, ...(top ? ['test'] : [])); go() }
   if (f === 'fnew') {
-    const rows = s.tx.replace(HEAD, '').split('\n').map(l => { const m = l.trim().match(/\t/.test(l.trim()) ? /^([^\t]+)\t+(.+)$/ : /^(.+?)\s*(?: = |;|=| [-–] )\s*(.+)$/), [a, b] = $('#inv').checked ? [2, 1] : [1, 2]; return m && { en: m[a].trim(), fr: m[b].trim() } }).filter(Boolean).slice(0, 1000);
+    const rows = pairs(s).rows;
     if (rows.length < 2) { s.err = 'Il faut au moins 2 lignes avec un mot et sa traduction.'; return draw() }
     const id = 'c' + Date.now().toString(36); own.push({ id, name: s.nm.trim(), rows }); store('lists', own); index(); mark('list-' + id); A.pick({ id });
   }
@@ -332,7 +379,7 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------- démarrage ----------
-const boot = d => { if (d?.st) st = { ...st, ...d.st }; draw(); sync() };
+const boot = d => { if (d?.st) st = { ...st, ...d.st }; draw(); sync(); if (LOCAL) { fromLink(); addEventListener('hashchange', fromLink) } };
 const hot = window.claude?.hot; hot?.snapshot?.(() => ({ st }));
 hot?.ready ? hot.ready(boot) : boot(hot?.data);
 })();
