@@ -69,7 +69,7 @@ function award(x, ...won) {
 const LOCAL = true, WEB = /^https?:/.test(location.protocol) && 'CompressionStream' in window;
 const say = t => { $('#st').textContent = t };
 const mark = () => {};
-const sync = () => { try { localStorage.setItem('vocab.ok', '1'); say('Ta progression reste sur cet appareil. Rien n’est envoyé sur internet.') } catch { say('Ton navigateur bloque l’enregistrement : ta progression sera perdue à la fermeture.') } navigator.storage?.persist?.() };
+const sync = () => { try { localStorage.setItem('vocab.ok', '1'); say('') } catch { say('Ton navigateur bloque l’enregistrement : ta progression sera perdue à la fermeture.') } navigator.storage?.persist?.() };
 
 // ---------- installation et sauvegarde ----------
 let prompt = null; const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
