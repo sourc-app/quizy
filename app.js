@@ -65,11 +65,50 @@ function award(x, ...won) {
   keepG();
 }
 
-// ---------- synchronisation entre appareils ----------
+// ---------- synchronisation entre appareils (code secret, sans compte) ----------
 const LOCAL = true, WEB = /^https?:/.test(location.protocol) && 'CompressionStream' in window;
 const say = t => { $('#st').textContent = t };
-const mark = () => {};
-const sync = () => { try { localStorage.setItem('vocab.ok', '1'); say('') } catch { say('Ton navigateur bloque l’enregistrement : ta progression sera perdue à la fermeture.') } navigator.storage?.persist?.() };
+const API = 'https://klpsftuwfbvpendgersd.supabase.co/rest/v1/rpc/quizy_', KEY = 'sb_publishable_i-DK2uJeeZxpMmlwSJhPdg_6rrgsJZk';   // clé publique : n'ouvre que les 4 fonctions
+const CLOUD = /^https?:/.test(location.protocol) && !!window.crypto?.getRandomValues;
+const rpc = async (f, body) => { const r = await fetch(API + f, { method: 'POST', headers: { apikey: KEY, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(12000) }); if (!r.ok) throw r.status; const t = await r.text(); return t ? JSON.parse(t) : null };
+let X = load('del', {}), code = load('code', ''), sent = '', busy = false, again = false;
+const ABC = 'abcdefghjkmnpqrstuvwxyz23456789';
+const newCode = () => { let c = ''; while (c.length < 20) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < 248 && c.length < 20) c += ABC[b % 31]; return c };
+const readCode = s => { const c = String(s).split('#sync=').pop().toLowerCase().replace(/[^a-z0-9]/g, ''); return /^[a-hj-km-np-z2-9]{20}$/.test(c) ? c : '' };
+const snapshot = () => ({ prog: P, lists: own, game: G, del: X });
+// fusion : la modification la plus récente de chaque carte gagne, une liste supprimée reste supprimée
+function absorb(d) {
+  const num = x => Number.isFinite(+x) ? +x : 0, before = JSON.stringify([P, own, G]);
+  for (const [i, t] of Object.entries(d.del || {})) if (/^c[a-z0-9]+$/.test(i)) X[i] = Math.max(X[i] || 0, num(t));
+  const alive = l => (l.a || 0) >= (X[l.id] || 0);
+  const all = new Map(own.map(l => [l.id, l]));
+  for (const l of d.lists || []) if (/^c[a-z0-9]+$/.test(l.id) && Array.isArray(l.rows) && !(all.get(l.id)?.a >= num(l.a))) all.set(l.id, { id: l.id, name: String(l.name).slice(0, 60), rows: l.rows.slice(0, 1000).map(x => ({ en: String(x.en), fr: String(x.fr) })), a: num(l.a) });
+  own = [...all.values()].filter(alive);
+  for (const [c, p] of Object.entries(d.prog || {})) if (/^[a-z0-9]+-\d+$/.test(c) && p && num(p.u) > pr(c).u) P[c] = { l: Math.max(0, Math.min(2, num(p.l) | 0)), n: Math.max(0, num(p.n) | 0), t: num(p.t), s: p.s ? 1 : 0, u: num(p.u) };
+  for (const c in P) if (X[listOf(c)] >= P[c].u) delete P[c];
+  if (d.game && typeof d.game === 'object') mergeG(d.game);
+  index(); store('del', X); store('lists', own); store('prog', P);
+  return JSON.stringify([P, own, G]) !== before;
+}
+async function cloud() {
+  if (!CLOUD || !code) return;
+  if (busy) { again = true; return }
+  busy = true; const c = code;
+  try {
+    const d = await rpc('get', { p_code: c }); if (c !== code) return;
+    const changed = d ? absorb(d) : false, now = JSON.stringify(snapshot());
+    if (now !== sent || !d) { await rpc('put', { p_code: c, p_data: JSON.parse(now) }); sent = now }
+    store('at', Date.now()); say('');
+    if (changed && /^(home|set|path|game|lib|app)$/.test(st.v) && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) draw();
+    else if (st.v === 'app' && $('#at')) $('#at').textContent = since();
+  } catch (e) { if (st.v === 'app' && $('#at')) $('#at').textContent = 'La synchro n’a pas marché. Vérifie ta connexion, elle réessaiera toute seule.' }
+  finally { busy = false; if (again) { again = false; cloud() } }
+}
+const since = () => { const t = load('at', 0); return t ? 'Dernière synchro : ' + new Date(t).toLocaleString('fr-BE', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'Synchro en cours…' };
+const mark = () => { if (!CLOUD || !code) return; clearTimeout(mark.t); mark.t = setTimeout(cloud, 2500) };
+function link(c) { code = c; store('code', c); store('at', 0); sent = ''; cloud() }
+addEventListener('online', cloud); document.addEventListener('visibilitychange', cloud);
+const sync = () => { try { localStorage.setItem('vocab.ok', '1'); say('') } catch { say('Ton navigateur bloque l’enregistrement : ta progression sera perdue à la fermeture.') } navigator.storage?.persist?.(); cloud() };
 
 // ---------- installation et sauvegarde ----------
 let prompt = null; const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -84,13 +123,13 @@ async function restore(file) {
   try {
     const d = JSON.parse(await file.text()); if (d.app !== 'quizy' || typeof d.prog !== 'object' || !Array.isArray(d.lists)) throw 0;
     const num = x => Number.isFinite(+x) ? +x : 0;
-    for (const l of d.lists) if (/^c[a-z0-9]+$/.test(l.id) && Array.isArray(l.rows) && !own.some(o => o.id === l.id)) own.push({ id: l.id, name: String(l.name).slice(0, 60), rows: l.rows.slice(0, 1000).map(x => ({ en: String(x.en), fr: String(x.fr) })) });
+    for (const l of d.lists) if (/^c[a-z0-9]+$/.test(l.id) && Array.isArray(l.rows) && !own.some(o => o.id === l.id)) own.push({ id: l.id, name: String(l.name).slice(0, 60), rows: l.rows.slice(0, 1000).map(x => ({ en: String(x.en), fr: String(x.fr) })), a: Date.now() });
     index();
     // ancienne version avec les mots HEC inclus : ses cartes p1-0… deviennent celles de la bibliothèque
     for (const c of Object.keys(d.prog)) { const m = c.match(/^p([1-4])-(\d+)$/); if (m && !byId[c] && LIB.some(b => b.id === 'hec' + m[1])) { addLib('hec' + m[1]); d.prog['cbhec' + m[1] + '-' + m[2]] = d.prog[c] } }
     for (const [c, p] of Object.entries(d.prog)) if (byId[c] && p && num(p.u) > pr(c).u) P[c] = { l: Math.max(0, Math.min(2, num(p.l) | 0)), n: Math.max(0, num(p.n) | 0), t: num(p.t), s: p.s ? 1 : 0, u: num(p.u) };
     if (d.game && typeof d.game === 'object') mergeG(d.game);
-    store('lists', own); store('prog', P); st.msg = 'Sauvegarde récupérée.';
+    store('lists', own); store('prog', P); st.msg = 'Sauvegarde récupérée.'; if (LOCAL) mark();
   } catch { st.msg = 'Ce fichier n’est pas une sauvegarde Quizy.' }
   draw();
 }
@@ -184,7 +223,7 @@ const term = c => `<div class="term"><span>${esc(c.en)}</span><span>${esc(c.fr)}
 // logo officiel Likk (icelikk.com), intégré pour marcher hors ligne
 const LIKK = 'data:image/png;base64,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';
 const shell = body => `<header class="topbar"><button class="logo" data-a="home">Quizy</button><label class="find">${I.find}<input id="find" type="search" placeholder="Chercher" aria-label="Chercher un mot" value="${esc(st.q)}"></label><a class="likk" href="https://www.instagram.com/likk_ice/" target="_blank" rel="noopener" aria-label="Likk sur Instagram" title="Likk sur Instagram"><img src="${LIKK}" alt="Likk" width="42" height="32"></a><button class="fl ${G.ok[day()] ? '' : 'off'}" data-a="game" aria-label="Série de ${streak()} jours, voir mes progrès">${I.flame}<b>${streak()}</b></button><button class="main" data-a="new" aria-label="Créer une liste">${I.plus}<span>Créer</span></button></header>
-<div class="shell"><nav><button class="tab" data-s="Accueil" data-a="home" ${st.v === 'home' ? 'aria-current="page"' : ''}>${I.home}Accueil</button><button class="tab" data-s="Progrès" data-a="game" ${st.v === 'game' ? 'aria-current="page"' : ''}>${svg('<path d="M5 20V11M12 20V4M19 20v-6"/>', 'class="ln"')}Mes progrès</button>${LIB.length ? `<button class="tab" data-s="Bibliothèque" data-a="lib" ${st.v === 'lib' ? 'aria-current="page"' : ''}>${I.lib}Bibliothèque</button>` : ''}<button class="tab" data-s="Créer" data-a="new">${I.plus}Créer une liste</button>${LOCAL ? `<button class="tab" data-s="Sauvegarde" data-a="app" ${st.v === 'app' ? 'aria-current="page"' : ''}>${I.down}Installer et sauvegarder</button>` : ''}${lists().length ? '<hr><p>Tes listes</p>' : ''}${lists().map(l => `<button data-a="pick" data-id="${l.id}" ${/set|path/.test(st.v) && l.id === st.list ? 'aria-current="page"' : ''}>${I.set}<span>${esc(l.name)}</span></button>`).join('')}</nav><div id="main">${st.q ? found() : body}</div></div>`;
+<div class="shell"><nav><button class="tab" data-s="Accueil" data-a="home" ${st.v === 'home' ? 'aria-current="page"' : ''}>${I.home}Accueil</button><button class="tab" data-s="Progrès" data-a="game" ${st.v === 'game' ? 'aria-current="page"' : ''}>${svg('<path d="M5 20V11M12 20V4M19 20v-6"/>', 'class="ln"')}Mes progrès</button>${LIB.length ? `<button class="tab" data-s="Bibliothèque" data-a="lib" ${st.v === 'lib' ? 'aria-current="page"' : ''}>${I.lib}Bibliothèque</button>` : ''}<button class="tab" data-s="Créer" data-a="new">${I.plus}Créer une liste</button>${LOCAL ? `<button class="tab" data-s="Synchro" data-a="app" ${st.v === 'app' ? 'aria-current="page"' : ''}>${I.down}Synchro et installation</button>` : ''}${lists().length ? '<hr><p>Tes listes</p>' : ''}${lists().map(l => `<button data-a="pick" data-id="${l.id}" ${/set|path/.test(st.v) && l.id === st.list ? 'aria-current="page"' : ''}>${I.set}<span>${esc(l.name)}</span></button>`).join('')}</nav><div id="main">${st.q ? found() : body}</div></div>`;
 const found = () => { const q = norm(st.q), f = lists().filter(l => l.id !== 'all').flatMap(l => l.cards).filter(c => !q || norm(c.en).includes(q) || norm(c.fr).includes(q)).slice(0, 80); return `<h1>Résultats</h1><p class="mute">${f.length ? f.length + (f.length > 1 ? ' mots trouvés' : ' mot trouvé') : 'Aucun mot trouvé.'}</p>${f.map(term).join('')}` };
 const duo = (no, yes, a, b, mid) => `<div class="duo"><button class="no" data-a="${no}">${I.prev}<span>Je ne connais pas</span><b>${a}</b></button><span class="row">${mid}</span><button class="yes" data-a="${yes}"><b>${b}</b><span>Je connais</span>${I.next}</button></div><p class="mute keys">Au clavier : ← je ne connais pas, → je connais, ↑ ou ↓ pour retourner la carte.</p>`;
 const face = () => { const C = L().cards, i = st.ci = Math.min(st.ci, C.length - 1), c = C[i], en = (st.dir === 'ef') !== st.cf; return `<div class="fc"><button class="flip" data-a="sflip" aria-label="Retourner la carte"><span class="big">${esc(c[en ? 'en' : 'fr'])}</span></button>${icons(c.id)}</div>${duo('sno', 'syes', st.cm.length, st.cj.length - st.cm.length, `<button class="rd" data-a="sprev" aria-label="Carte précédente" ${i ? '' : 'disabled'}>${I.undo}</button><b>${i + 1} / ${C.length}</b>`)}` };
@@ -194,13 +233,13 @@ Ne corrige rien, et signale-moi à la fin les mots que tu n'arrives pas à lire.
 const HOW = [['iPhone ou iPad', 'Ouvre cette page dans Safari, touche Partager, puis « Sur l’écran d’accueil ».'], ['Android', 'Ouvre cette page dans Chrome, touche le menu ⋮, puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».'], ['Mac', 'Dans Safari : Fichier, puis « Ajouter au Dock ». Dans Chrome : l’icône d’installation à droite de la barre d’adresse.'], ['Windows', 'Dans Edge ou Chrome : l’icône d’installation à droite de la barre d’adresse.']];
 const V = {
   lib: () => shell(`<h1>Bibliothèque</h1><p class="mute">Des listes prêtes à apprendre, communes à tous. Ajoute celles qui t’intéressent : ta progression reste privée, sur ton appareil.</p>${LIB.map(b => { const has = own.some(l => l.id === 'cb' + b.id); return `<div class="lib"><div class="row sp"><span><b>${esc(b.name)}</b><small>${b.rows.length} termes</small></span><button ${has ? '' : 'class="main" '}data-a="${has ? 'pick' : 'take'}" data-id="${has ? 'cb' : ''}${b.id}">${has ? 'Ouvrir' : 'Ajouter'}</button></div><details><summary>Voir les mots</summary><div class="pv">${b.rows.map(x => `<div class="pvr"><span>${esc(x.en)}</span><span>${esc(x.fr)}</span></div>`).join('')}</div></details></div>` }).join('')}<p class="mute">Tu as une liste utile à tout le monde ? Ouvre-la, clique sur « Partager la liste » et envoie-la à la personne qui t’a fait connaître Quizy.</p>`),
-  app: () => shell(`<h1>Installer et sauvegarder</h1>${location.protocol === 'file:' ? '<p>Tu utilises Quizy depuis un dossier de ton ordinateur : elle marche sans internet. Garde ce dossier au même endroit pour ne pas perdre ta progression. L’installation sur téléphone demande la version en ligne.</p>' : standalone() ? '<p>Quizy est installée sur cet appareil et marche sans internet.</p>' : `<p>Installe Quizy pour l’ouvrir comme une vraie application, même sans internet.</p>${prompt ? '<div><button class="main" data-a="install">Installer Quizy</button></div>' : ''}${HOW.map(([a, b]) => `<div class="how"><b>${a}</b><span>${b}</span></div>`).join('')}`}
-<h2>Changer d’appareil</h2><p>Ta progression et tes listes sont gardées sur cet appareil seulement. Pour les emmener ailleurs, enregistre une sauvegarde ici, puis ouvre-la dans Quizy sur l’autre appareil.</p><div class="row"><button data-a="backup">Enregistrer une sauvegarde</button><label class="file">Ouvrir une sauvegarde<input type="file" id="bk" accept=".json,application/json"></label></div>${st.msg ? `<p role="status"><b>${st.msg}</b></p>` : ''}`),
+  app: () => shell(`<h1>Synchro et installation</h1>${CLOUD ? syncBox() + '<h2>Installer l’application</h2>' : ''}${location.protocol === 'file:' ? '<p>Tu utilises Quizy depuis un dossier de ton ordinateur : elle marche sans internet. Garde ce dossier au même endroit pour ne pas perdre ta progression. L’installation sur téléphone demande la version en ligne.</p>' : standalone() ? '<p>Quizy est installée sur cet appareil et marche sans internet.</p>' : `<p>Installe Quizy pour l’ouvrir comme une vraie application, même sans internet.</p>${prompt ? '<div><button class="main" data-a="install">Installer Quizy</button></div>' : ''}${HOW.map(([a, b]) => `<div class="how"><b>${a}</b><span>${b}</span></div>`).join('')}`}
+<h2>Sauvegarde dans un fichier</h2><p>Pour garder une copie de ta progression et de tes listes, ou les transférer sans internet.</p><div class="row"><button data-a="backup">Enregistrer une sauvegarde</button><label class="file">Ouvrir une sauvegarde<input type="file" id="bk" accept=".json,application/json"></label></div>${st.msg ? `<p role="status"><b>${st.msg}</b></p>` : ''}`),
   home() {
-    if (!lists().length) return shell(`<div class="resume"><div><h1>Bienvenue dans Quizy</h1><p>Ajoute tes mots, puis apprends-les avec des cartes, des séries, un test noté et un jeu.</p><button class="main" data-a="new">Ajouter ma première liste</button><p class="mute">Depuis Quizlet, un copier-coller suffit.</p>${LIB.length ? '<button data-a="lib">Choisir une liste déjà prête</button>' : ''}</div>${mascot('ok')}</div>${LOCAL ? `<div class="phone">${LIB.length ? `<button data-a="lib">${I.lib} Bibliothèque</button> ` : ''}<button data-a="app">${I.down} Installer et sauvegarder</button></div>` : ''}`);
+    if (!lists().length) return shell(`<div class="resume"><div><h1>Bienvenue dans Quizy</h1><p>Ajoute tes mots, puis apprends-les avec des cartes, des séries, un test noté et un jeu.</p><button class="main" data-a="new">Ajouter ma première liste</button><p class="mute">Depuis Quizlet, un copier-coller suffit.</p>${LIB.length ? '<button data-a="lib">Choisir une liste déjà prête</button>' : ''}</div>${mascot('ok')}</div>${LOCAL ? `<div class="phone">${LIB.length ? `<button data-a="lib">${I.lib} Bibliothèque</button> ` : ''}<button data-a="app">${I.down} Synchro et installation</button></div>` : ''}`);
     const l = L(), p = pct(l), d = Object.values(byId).filter(c => due(c.id)).length;
     return shell(`${dayCard()}<h2>Reprendre</h2><div class="resume"><div><h1>${esc(title(l))}</h1><div class="bar"><i style="width:${p}%"></i></div><p class="mute">${p} % maîtrisé${d ? `, ${d} mots à revoir aujourd’hui` : ''}</p><div class="row"><button class="main" data-a="go">Continuer</button><button data-a="path">Voir le parcours</button></div></div>${mascot(p === 100 ? 'top' : 'ok')}</div>
-<h2>Tes listes</h2><div class="sets">${lists().map(b => `<button data-a="pick" data-id="${b.id}">${I.set}<span><b>${esc(title(b))}</b><small>${b.cards.length} termes, ${pct(b)} % maîtrisé</small></span></button>`).join('')}</div>${LOCAL ? `<div class="phone">${LIB.length ? `<button data-a="lib">${I.lib} Bibliothèque</button> ` : ''}<button data-a="app">${I.down} Installer et sauvegarder</button></div>` : ''}`)
+<h2>Tes listes</h2><div class="sets">${lists().map(b => `<button data-a="pick" data-id="${b.id}">${I.set}<span><b>${esc(title(b))}</b><small>${b.cards.length} termes, ${pct(b)} % maîtrisé</small></span></button>`).join('')}</div>${LOCAL ? `<div class="phone">${LIB.length ? `<button data-a="lib">${I.lib} Bibliothèque</button> ` : ''}<button data-a="app">${I.down} Synchro et installation</button></div>` : ''}`)
   },
   path() {
     const l = L(); if (!l.cards.length) { st.v = 'home'; return V.home() }
@@ -274,7 +313,14 @@ const lesson = i => start('learn', { step: i, back: 'path' });
 const HEAD = /^\s*# Quizy : (.*)$/m, one = x => x.replace(/\s+/g, ' ').trim();
 const asText = l => ['# Quizy : ' + one(title(l)), ...l.cards.map(c => one(c.en) + '\t' + one(c.fr))].join('\n') + '\n';
 // Bibliothèque commune (biblio.js) : une liste ajoutée devient une liste normale, avec un identifiant fixe
-function addLib(id) { const b = LIB.find(x => x.id === id), i = 'cb' + id; if (!b || own.some(l => l.id === i)) return; own.push({ id: i, name: b.name, rows: b.rows }); store('lists', own); index(); mark('list-' + i) }
+function syncBox() {
+  const g = code.match(/.{4}/g)?.join('-');
+  if (st.join) return `<h2>Relier cet appareil</h2><p>Cet appareil recevra les listes et la progression liées à ce code, et les siennes y seront ajoutées. Continue seulement si ce code vient de toi.</p><div class="row"><button class="main" data-a="joinok">Relier</button><button data-a="joinno">Annuler</button></div>`;
+  if (!code) return `<h2>Synchroniser mes appareils</h2><p>Retrouve les mêmes listes et la même progression sur ton téléphone et ton ordinateur, sans compte ni mot de passe.</p><div class="row"><button class="main" data-a="syncnew">Créer mon code de synchro</button></div><form id="fsync" class="row join"><input id="sc" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Code de synchro reçu" placeholder="J’ai déjà un code : colle-le ici"><button>Relier</button></form>${st.serr ? `<p class="bad fb">${st.serr}</p>` : ''}`;
+  let qr = ''; if (window.qrcode) { const q = qrcode(0, 'M'); q.addData(location.origin + location.pathname + '#sync=' + code); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }) }
+  return `<h2>Synchro activée</h2><p><b id="at">${since()}</b></p><p>Pour relier ton téléphone, vise ce carré avec son appareil photo. Ou, sur l’autre appareil, ouvre « Synchro » et colle le code.</p><div class="qr">${qr}</div><p class="code">${g}</p><p class="mute">Ne donne ce code à personne : il ouvre tes listes et ta progression. Sur iPhone, si Quizy est sur ton écran d’accueil, colle le code dans cette application-là.</p><div class="row"><button class="main" data-a="cpcode">Copier le code</button><button data-a="syncnow">Synchroniser maintenant</button><button data-a="syncoff">Arrêter sur cet appareil</button></div>`;
+}
+function addLib(id) { const b = LIB.find(x => x.id === id), i = 'cb' + id; if (!b || own.some(l => l.id === i)) return; own.push({ id: i, name: b.name, rows: b.rows, a: Date.now() }); store('lists', own); index(); mark('list-' + i) }
 // Lit un texte collé : liste Quizy, export Quizlet, page Quizlet copiée en entier, ou lignes « anglais = français »
 const PAGE = /^.*(?:Termes dans cette liste|Terms in this set|Begrippen in deze set) ?\((\d+)\).*$/im;
 const JUNK = /^(cliquez sur la carte.*|click the card.*|(en cours d.apprentissage|pas encore étudiés?|maîtrisés?|still learning|not studied|mastered) ?\(\d+\)|(vous|tu) (avez commencé|as commencé|n.avez pas encore|n.as pas encore) .*(termes?|ça) ?!?\.?|you(.ve| have)( begun|n.t| not).* terms?.*|sélectionne[rz]? ces \d+|select these \d+)$/i;
@@ -316,10 +362,21 @@ const squash = async (d, C) => new Uint8Array(await new Response(new Blob([d]).s
 const slug = n => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 // liste identique à une liste de la bibliothèque (même ajoutée autrement)
 const inLib = l => LIB.find(b => b.rows.length === l.cards.length && b.rows.every((r, i) => r.en === l.cards[i].en && r.fr === l.cards[i].fr));
-async function toLink(l) { const s = inLib(l); if (s) return location.origin + location.pathname + '#' + slug(s.name); const z = await squash(new TextEncoder().encode(asText(l)), CompressionStream); let b = ''; z.forEach(x => b += String.fromCharCode(x)); return location.origin + location.pathname + '#liste=' + btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }
+async function toLink(l) {
+  const base = location.origin + location.pathname + '#', s = inLib(l); if (s) return base + slug(s.name);
+  if (CLOUD) try { return base + (slug(title(l)).slice(0, 40) || 'liste') + '-' + await rpc('share', { p_body: asText(l) }) } catch {}   // sans réseau : lien long
+  const z = await squash(new TextEncoder().encode(asText(l)), CompressionStream); let b = ''; z.forEach(x => b += String.fromCharCode(x)); return location.origin + location.pathname + '#liste=' + btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }
 async function fromLink() {
+  const sy = location.hash.startsWith('#sync=') && readCode(location.hash);
+  if (sy) { history.replaceState(null, '', location.pathname + location.search); if (sy !== code) st.join = sy; Object.assign(st, { v: 'app', s: null, q: '', msg: '' }); return go() }
   const lib = location.hash.length > 1 && LIB.find(b => '#' + slug(b.name) === location.hash.toLowerCase());
   if (lib) { history.replaceState(null, '', location.pathname + location.search); addLib(lib.id); return A.pick({ id: 'cb' + lib.id }) }
+  const short = location.hash.match(/^#(?:[a-z0-9-]*-)?([0-9a-f]{10})$/);
+  if (short && CLOUD) {
+    history.replaceState(null, '', location.pathname + location.search); const s = { nm: '', tx: '' };
+    try { s.tx = await rpc('open', { p_id: short[1] }) || ''; if (!s.tx) throw 0; s.nm = s.auto = read(s.tx).name; s.got = true } catch { s.err = 'Ce lien ne marche pas pour le moment. Vérifie ta connexion ou demande le fichier à ton ami.' }
+    return start('new', s);
+  }
   const m = location.hash.match(/^#liste=([\w-]+)/); if (!m) return; history.replaceState(null, '', location.pathname + location.search);
   const s = { nm: '', tx: '' }; try { s.tx = new TextDecoder().decode(await squash(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), DecompressionStream)).slice(0, 300000); s.nm = s.auto = read(s.tx).name; s.got = true } catch { s.err = 'Ce lien est incomplet ou ton navigateur est trop ancien. Demande à ton ami de t’envoyer le fichier.' }
   start('new', s);
@@ -327,6 +384,9 @@ async function fromLink() {
 const A = {
   path() { Object.assign(st, { v: 'path', s: null, q: '' }); go(); $('.here')?.scrollIntoView({ block: 'center' }) }, game() { Object.assign(st, { v: 'game', s: null, q: '' }); go() }, step(d) { lesson(+d.i) },
   go() { const i = nextStep(L()); i < 0 ? A.path() : lesson(i) }, final() { start('testcfg', { back: 'path' }) },
+  syncnew() { link(newCode()); draw() }, syncnow() { sent = ''; $('#at').textContent = 'Synchro en cours…'; cloud() },
+  syncoff() { code = ''; store('code', ''); draw() }, joinok() { const c = st.join; st.join = ''; link(c); draw() }, joinno() { st.join = ''; draw() },
+  async cpcode(d) { const b = $('[data-a=cpcode]'); try { await navigator.clipboard.writeText(code); b.textContent = 'Code copié' } catch { getSelection().selectAllChildren($('.code')); b.textContent = 'Sélectionné : copie-le' } },
   lib() { Object.assign(st, { v: 'lib', s: null, q: '' }); go() }, take(d) { addLib(d.id); A.pick({ id: 'cb' + d.id }) },
   app() { Object.assign(st, { v: 'app', s: null, q: '', msg: '' }); go() }, backup,
   async copy(d) { const b = $('[data-a=copy]'); try { await navigator.clipboard.writeText(ASK); b.textContent = 'Message copié' } catch { getSelection().selectAllChildren($('#ask')); b.textContent = 'Sélectionné : copie-le avec le clavier' } }, async install() { const p = prompt; prompt = null; await p?.prompt(); draw() },
@@ -354,8 +414,8 @@ const A = {
   right() { const s = st.s, id = s.q.id; s.queue.pop(); s.miss = s.queue.indexOf(id) < s.i ? s.miss : s.miss.filter(x => x !== id); P[id] = s.old; s.combo = s.lost || 0; grade(1, s.res.given) },
   inv() { st.s.inv = !pairs(st.s).inv; $('#pv').innerHTML = preview() },
   sw1(d) { const w = st.s.sw ||= {}, y = $('.pv').scrollTop; w[d.i] = !w[d.i]; $('#pv').innerHTML = preview(); $('.pv').scrollTop = y },
-  async link() { try { const u = await toLink(L()); if (matchMedia('(pointer:coarse)').matches && navigator.share) { try { await navigator.share({ title: 'Quizy : ' + title(L()), url: u }); st.msg = 'Lien envoyé.' } catch (e) { if (e.name === 'AbortError') return; throw e } } else { await navigator.clipboard.writeText(u); st.msg = 'Lien copié. Ton ami clique dessus et la liste s’ouvre dans son Quizy.' } } catch { st.msg = 'Le lien n’a pas pu être créé. Utilise le fichier ou le texte.' } draw() },
-  share() { st.sure = 'share'; st.msg = ''; draw() },
+  async link() { try { const u = st.lnk || await toLink(L()); if (matchMedia('(pointer:coarse)').matches && navigator.share) { try { await navigator.share({ title: 'Quizy : ' + title(L()), url: u }); st.msg = 'Lien envoyé.' } catch (e) { if (e.name === 'AbortError') return; throw e } } else { await navigator.clipboard.writeText(u); st.msg = 'Lien copié. Ton ami clique dessus et la liste s’ouvre dans son Quizy.' } } catch { st.msg = 'Le lien n’a pas pu être créé. Utilise le fichier ou le texte.' } draw() },
+  share() { st.sure = 'share'; st.msg = ''; st.lnk = ''; if (WEB) toLink(L()).then(u => st.lnk = u, () => {}); draw() },
   async cplist() { try { await navigator.clipboard.writeText(asText(L())); st.msg = 'Texte copié. Colle-le dans un message à ton ami.' } catch { const t = document.createElement('textarea'); t.value = asText(L()); document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); st.msg = ok ? 'Texte copié. Colle-le dans un message à ton ami.' : 'Ton navigateur bloque la copie.' } draw() },
   async send() {
     const n = title(L()).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'liste', f = new File([asText(L())], 'quizy-' + n + '.txt', { type: 'text/plain' });
@@ -364,7 +424,7 @@ const A = {
   },
   reset() { st.sure = 'reset'; draw() }, del() { st.sure = 'del'; draw() }, noo() { st.sure = ''; draw() },
   yes() {
-    if (st.sure === 'del') { const id = st.list; own = own.filter(l => l.id !== id); for (const c in P) if (listOf(c) === id) delete P[c]; store('prog', P); store('lists', own); st.list = 'p1'; st.v = 'home'; keep(); index(); mark('list-' + id) }
+    if (st.sure === 'del') { const id = st.list; if (LOCAL) { X[id] = Date.now(); store('del', X) } own = own.filter(l => l.id !== id); for (const c in P) if (listOf(c) === id) delete P[c]; store('prog', P); store('lists', own); st.list = 'p1'; st.v = 'home'; keep(); index(); mark('list-' + id) }
     else L().cards.forEach(c => { if (P[c.id]) up(c.id, { l: 0, n: 0, t: 0 }) });
     st.sure = ''; go();
   }
@@ -377,10 +437,11 @@ document.addEventListener('submit', e => {
   if (f === 'fw' && !s.res && s.text.trim()) grade(check(s.text, s.q), s.text.trim());
   if (f === 'ftest') { const n = +$('#tn').value, k = $('#tk').value, C = L().cards, ty = ['write', 'qcm', 'write', 'tf']; start('test', { back: s.back, qs: shuf(C).slice(0, n).map((c, i) => mk(c.id, k === 'mix' ? ty[i % 4] : k, C)), ans: Array(n).fill('') }) }
   if (f === 'fgo' && !s.done) { s.ok = s.qs.map((q, i) => q.type === 'write' ? !!check(s.ans[i], q) : q.type === 'tf' ? s.ans[i] === String(q.truth) : s.ans[i] === ans(q)); s.qs.forEach((q, i) => { if (!s.ok[i] && pr(q.id).l > 1) up(q.id, { l: 1 }) }); s.done = true; const g = s.ok.filter(Boolean).length, note = Math.round(g / s.qs.length * 200) / 10, top = note >= 16 && s.qs.length > 9; s.gain = g + (top ? 5 : 0); if (s.qs.length >= Math.min(20, L().cards.length)) G.t[st.list] = Math.max(G.t[st.list] || 0, note); if (top) party(); award(s.gain, ...(top ? ['test'] : [])); go() }
+  if (f === 'fsync') { const c = readCode($('#sc').value); st.serr = c ? '' : 'Ce code n’est pas complet. Il compte 20 lettres et chiffres.'; if (c) link(c); draw() }
   if (f === 'fnew') {
     const rows = pairs(s).rows;
     if (rows.length < 2) { s.err = 'Il faut au moins 2 lignes avec un mot et sa traduction.'; return draw() }
-    const id = 'c' + Date.now().toString(36); own.push({ id, name: s.nm.trim(), rows }); store('lists', own); index(); mark('list-' + id); A.pick({ id });
+    const id = 'c' + Date.now().toString(36); own.push({ id, name: s.nm.trim(), rows, a: Date.now() }); store('lists', own); index(); mark('list-' + id); A.pick({ id });
   }
 });
 document.addEventListener('keydown', e => {
