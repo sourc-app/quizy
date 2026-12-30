@@ -313,8 +313,13 @@ function preview() {
 const fill = () => { const s = st.s, r = read(s.tx); if (r.name && (!s.nm || s.nm === s.auto)) $('#nm').value = s.nm = s.auto = r.name; $('#pv').innerHTML = preview() };
 // Lien de partage : la liste est compressée dans l'adresse, après le #, et n'est jamais envoyée à un serveur
 const squash = async (d, C) => new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new C('deflate-raw'))).arrayBuffer());
-async function toLink(l) { const z = await squash(new TextEncoder().encode(asText(l)), CompressionStream); let b = ''; z.forEach(x => b += String.fromCharCode(x)); return location.origin + location.pathname + '#liste=' + btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }
+const slug = n => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// liste identique à une liste de la bibliothèque (même ajoutée autrement)
+const inLib = l => LIB.find(b => b.rows.length === l.cards.length && b.rows.every((r, i) => r.en === l.cards[i].en && r.fr === l.cards[i].fr));
+async function toLink(l) { const s = inLib(l); if (s) return location.origin + location.pathname + '#' + slug(s.name); const z = await squash(new TextEncoder().encode(asText(l)), CompressionStream); let b = ''; z.forEach(x => b += String.fromCharCode(x)); return location.origin + location.pathname + '#liste=' + btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }
 async function fromLink() {
+  const lib = location.hash.length > 1 && LIB.find(b => '#' + slug(b.name) === location.hash.toLowerCase());
+  if (lib) { history.replaceState(null, '', location.pathname + location.search); addLib(lib.id); return A.pick({ id: 'cb' + lib.id }) }
   const m = location.hash.match(/^#liste=([\w-]+)/); if (!m) return; history.replaceState(null, '', location.pathname + location.search);
   const s = { nm: '', tx: '' }; try { s.tx = new TextDecoder().decode(await squash(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), DecompressionStream)).slice(0, 300000); s.nm = s.auto = read(s.tx).name; s.got = true } catch { s.err = 'Ce lien est incomplet ou ton navigateur est trop ancien. Demande à ton ami de t’envoyer le fichier.' }
   start('new', s);
