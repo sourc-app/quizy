@@ -12,9 +12,9 @@ const BASE = WORDS.map((t, i) => ({ id: 'p' + (i + 1), name: 'Partie ' + (i + 1)
 const ALL = { id: 'all', name: 'Les 4 parties', cards: BASE.flatMap(l => l.cards) };
 let P = load('prog', {}), own = load('lists', []);   // P[carte] = {l niveau 0-2, n rappels réussis, t dernière réussite, s étoile, u modifié}
 let st = { v: 'home', list: 'p1', dir: 'fe', kind: 'mix', q: '', s: null, ci: 0, cf: false, only: false, cj: [], cm: [], ...load('set', {}) };
-// « tout mélanger » : les parties d'Anglais business réunies ; mêmes cartes, donc même progression
+// « tout mélanger » : les parties d'Anglais business réunies, avec leur propre progression (mixhec-<partie><rang>)
 const lists = () => { const mine = own.map(l => ({ ...l, cards: cards(l.id, l.rows.map(r => [r.en, r.fr])) })), hec = mine.filter(l => /^cbhec\d$/.test(l.id)).sort((a, b) => a.id < b.id ? -1 : 1);
-  return [...BASE, ...(BASE.length ? [ALL] : []), ...(hec.length > 1 ? [{ id: 'mixhec', name: hec.length === 4 ? 'Anglais business, les 4 parties' : 'Anglais business, tout mélangé', cards: hec.flatMap(l => l.cards) }] : []), ...mine] };
+  return [...BASE, ...(BASE.length ? [ALL] : []), ...(hec.length > 1 ? [{ id: 'mixhec', name: hec.length === 4 ? 'Anglais business, les 4 parties' : 'Anglais business, tout mélangé', cards: hec.flatMap(l => l.cards.map((c, i) => ({ ...c, id: 'mixhec-' + (l.id.slice(-1) * 1000 + i) }))) }] : []), ...mine] };
 const L = () => lists().find(l => l.id === st.list) || lists()[0] || { id: '', name: '', cards: [] };
 let byId = {}; const index = () => { byId = {}; lists().forEach(l => l.cards.forEach(c => byId[c.id] = c)) }; index();
 const pr = id => P[id] || { l: 0, n: 0, t: 0, s: 0, u: 0 };
@@ -32,7 +32,7 @@ const day = (o = 0) => { const d = new Date(); d.setDate(d.getDate() + o); retur
 const dayXp = k => Object.values(G.d).reduce((a, x) => a + (x[k] || 0), 0), total = () => Object.values(G.d).reduce((a, x) => a + Object.values(x).reduce((p, q) => p + q, 0), 0);
 const level = x => Math.floor((1 + Math.sqrt(1 + x / 12.5)) / 2), floorOf = n => 50 * n * (n - 1);
 const streak = () => { let i = G.ok[day()] ? 0 : -1, n = 0; while (G.ok[day(i)]) { n++; i-- } return n };
-const known = () => Object.keys(P).filter(id => byId[id] && P[id].l > 1).length;
+const known = () => new Set(Object.keys(P).filter(id => byId[id] && P[id].l > 1).map(id => byId[id].en + '|' + byId[id].fr)).size;   // un mot compté une seule fois
 const BADGES = [['first', 'Premier pas', 'Terminer une série'], ['goal', 'Objectif atteint', 'Remplir l’objectif du jour'], ['step', 'Étape franchie', 'Maîtriser tous les mots d’une étape'], ['perfect', 'Sans faute', 'Finir une série sans erreur'], ['combo', 'Combo 15', 'Donner 15 bonnes réponses d’affilée'], ['s3', '3 jours', 'Atteindre l’objectif 3 jours de suite'], ['s7', 'Une semaine', 'Atteindre l’objectif 7 jours de suite'], ['s30', 'Un mois', 'Atteindre l’objectif 30 jours de suite'], ['k50', '50 mots', 'Maîtriser 50 mots'], ['k150', '150 mots', 'Maîtriser 150 mots'], ['test', 'Mention', 'Avoir au moins 16 sur 20 à un test de 10 questions ou plus'], ['fast', 'Éclair', 'Finir le jeu Associer (6 paires) en moins de 20 secondes']];
 const keepG = () => { store('game', G); mark('game') };
 function mergeG(o) {
