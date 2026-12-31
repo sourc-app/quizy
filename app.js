@@ -374,6 +374,14 @@ async function toLink(l) {
   const base = location.origin + location.pathname + '#', s = inLib(l); if (s) return base + slug(s.name);
   if (CLOUD) try { return base + (slug(title(l)).slice(0, 40) || 'liste') + '-' + await rpc('share', { p_body: asText(l) }) } catch {}   // sans réseau : lien long
   const z = await squash(new TextEncoder().encode(asText(l)), CompressionStream); let b = ''; z.forEach(x => b += String.fromCharCode(x)); return location.origin + location.pathname + '#liste=' + btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }
+// Liste reçue par un lien : ajoutée tout de suite (une seule fois), sinon l'écran « Créer » explique le problème
+const addList = (name, rows) => { const id = 'c' + Date.now().toString(36); own.push({ id, name, rows, a: Date.now() }); store('lists', own); index(); mark('list-' + id); return id };
+function receive(s) {
+  const rows = s.got ? pairs(s).rows : [], name = (s.nm.trim() || 'Liste reçue').slice(0, 60);
+  if (rows.length < 2) return start('new', s);
+  const same = x => JSON.stringify(x.map(row)), old = own.find(l => l.name === name && same(l.rows) === same(rows));
+  A.pick({ id: old ? old.id : addList(name, rows) });
+}
 async function fromLink() {
   const sy = location.hash.startsWith('#sync=') && readCode(location.hash);
   if (sy) { history.replaceState(null, '', location.pathname + location.search); if (sy !== code) st.join = sy; Object.assign(st, { v: 'app', s: null, q: '', msg: '' }); return go() }
@@ -383,11 +391,11 @@ async function fromLink() {
   if (short && CLOUD) {
     history.replaceState(null, '', location.pathname + location.search); const s = { nm: '', tx: '' };
     try { s.tx = await rpc('open', { p_id: short[1] }) || ''; if (!s.tx) throw 0; s.nm = s.auto = read(s.tx).name; s.got = true } catch { s.err = 'Ce lien ne marche pas pour le moment. Vérifie ta connexion ou demande le fichier à ton ami.' }
-    return start('new', s);
+    return receive(s);
   }
   const m = location.hash.match(/^#liste=([\w-]+)/); if (!m) return; history.replaceState(null, '', location.pathname + location.search);
   const s = { nm: '', tx: '' }; try { s.tx = new TextDecoder().decode(await squash(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), DecompressionStream)).slice(0, 300000); s.nm = s.auto = read(s.tx).name; s.got = true } catch { s.err = 'Ce lien est incomplet ou ton navigateur est trop ancien. Demande à ton ami de t’envoyer le fichier.' }
-  start('new', s);
+  receive(s);
 }
 const A = {
   path() { Object.assign(st, { v: 'path', s: null, q: '' }); go(); $('.here')?.scrollIntoView({ block: 'center' }) }, game() { Object.assign(st, { v: 'game', s: null, q: '' }); go() }, step(d) { lesson(+d.i) },
@@ -449,7 +457,7 @@ document.addEventListener('submit', e => {
   if (f === 'fnew') {
     const rows = pairs(s).rows;
     if (rows.length < 2) { s.err = 'Il faut au moins 2 lignes avec un mot et sa traduction.'; return draw() }
-    const id = 'c' + Date.now().toString(36); own.push({ id, name: s.nm.trim(), rows, a: Date.now() }); store('lists', own); index(); mark('list-' + id); A.pick({ id });
+    A.pick({ id: addList(s.nm.trim(), rows) });
   }
 });
 document.addEventListener('keydown', e => {
