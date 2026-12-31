@@ -7,13 +7,13 @@ const LIB = typeof BIBLIO === 'undefined' ? [] : BIBLIO.map(b => ({ id: b.id, na
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('vocab.' + k)) ?? d } catch { return d } };
 const store = (k, v) => { try { localStorage.setItem('vocab.' + k, JSON.stringify(v)) } catch {} };
 const shuf = a => { a = [...a]; for (let i = a.length; i > 1;) { const j = Math.random() * i-- | 0; [a[i], a[j]] = [a[j], a[i]] } return a };
-const cards = (id, rows) => rows.map(([en, fr], i) => ({ id: `${id}-${i}`, en, fr }));
+const cards = (id, rows) => rows.map(([en, fr, o], i) => ({ id: `${id}-${i}`, en, fr, ...(o && { o }) }));
 const BASE = WORDS.map((t, i) => ({ id: 'p' + (i + 1), name: 'Partie ' + (i + 1), cards: cards('p' + (i + 1), t.split('\n').map(l => l.split(' = '))) }));
 const ALL = { id: 'all', name: 'Les 4 parties', cards: BASE.flatMap(l => l.cards) };
 let P = load('prog', {}), own = load('lists', []);   // P[carte] = {l niveau 0-2, n rappels réussis, t dernière réussite, s étoile, u modifié}
 let st = { v: 'home', list: 'p1', dir: 'fe', kind: 'mix', q: '', s: null, ci: 0, cf: false, only: false, cj: [], cm: [], ...load('set', {}) };
 // « tout mélanger » : les parties d'Anglais business réunies, avec leur propre progression (mixhec-<partie><rang>)
-const lists = () => { const mine = own.map(l => ({ ...l, cards: cards(l.id, l.rows.map(r => [r.en, r.fr])) })), hec = mine.filter(l => /^cbhec\d$/.test(l.id)).sort((a, b) => a.id < b.id ? -1 : 1);
+const lists = () => { const mine = own.map(l => ({ ...l, cards: cards(l.id, l.rows.map(r => [r.en, r.fr, r.o])) })), hec = mine.filter(l => /^cbhec\d$/.test(l.id)).sort((a, b) => a.id < b.id ? -1 : 1);
   return [...BASE, ...(BASE.length ? [ALL] : []), ...(hec.length > 1 ? [{ id: 'mixhec', name: hec.length === 4 ? 'Anglais business, les 4 parties' : 'Anglais business, tout mélangé', cards: hec.flatMap(l => l.cards.map((c, i) => ({ ...c, id: 'mixhec-' + (l.id.slice(-1) * 1000 + i) }))) }] : []), ...mine] };
 const L = () => lists().find(l => l.id === st.list) || lists()[0] || { id: '', name: '', cards: [] };
 let byId = {}; const index = () => { byId = {}; lists().forEach(l => l.cards.forEach(c => byId[c.id] = c)) }; index();
@@ -79,12 +79,13 @@ const newCode = () => { let c = ''; while (c.length < 20) for (const b of crypto
 const readCode = s => { const c = String(s).split('#sync=').pop().toLowerCase().replace(/[^a-z0-9]/g, ''); return /^[a-hj-km-np-z2-9]{20}$/.test(c) ? c : '' };
 const snapshot = () => ({ prog: P, lists: own, game: G, del: X });
 // fusion : la modification la plus récente de chaque carte gagne, une liste supprimée reste supprimée
+const row = x => ({ en: String(x.en), fr: String(x.fr), ...(Array.isArray(x.o) && { o: x.o.slice(0, 6).map(String) }) });
 function absorb(d) {
   const num = x => Number.isFinite(+x) ? +x : 0, before = JSON.stringify([P, own, G]);
   for (const [i, t] of Object.entries(d.del || {})) if (/^c[a-z0-9]+$/.test(i)) X[i] = Math.max(X[i] || 0, num(t));
   const alive = l => (l.a || 0) >= (X[l.id] || 0);
   const all = new Map(own.map(l => [l.id, l]));
-  for (const l of d.lists || []) if (/^c[a-z0-9]+$/.test(l.id) && Array.isArray(l.rows) && !(all.get(l.id)?.a >= num(l.a))) all.set(l.id, { id: l.id, name: String(l.name).slice(0, 60), rows: l.rows.slice(0, 1000).map(x => ({ en: String(x.en), fr: String(x.fr) })), a: num(l.a) });
+  for (const l of d.lists || []) if (/^c[a-z0-9]+$/.test(l.id) && Array.isArray(l.rows) && !(all.get(l.id)?.a >= num(l.a))) all.set(l.id, { id: l.id, name: String(l.name).slice(0, 60), rows: l.rows.slice(0, 1000).map(row), a: num(l.a) });
   own = [...all.values()].filter(alive);
   for (const [c, p] of Object.entries(d.prog || {})) if (/^[a-z0-9]+-\d+$/.test(c) && p && num(p.u) > pr(c).u) P[c] = { l: Math.max(0, Math.min(2, num(p.l) | 0)), n: Math.max(0, num(p.n) | 0), t: num(p.t), s: p.s ? 1 : 0, u: num(p.u) };
   for (const c in P) if (X[listOf(c)] >= P[c].u) delete P[c];
@@ -125,7 +126,7 @@ async function restore(file) {
   try {
     const d = JSON.parse(await file.text()); if (d.app !== 'quizy' || typeof d.prog !== 'object' || !Array.isArray(d.lists)) throw 0;
     const num = x => Number.isFinite(+x) ? +x : 0;
-    for (const l of d.lists) if (/^c[a-z0-9]+$/.test(l.id) && Array.isArray(l.rows) && !own.some(o => o.id === l.id)) own.push({ id: l.id, name: String(l.name).slice(0, 60), rows: l.rows.slice(0, 1000).map(x => ({ en: String(x.en), fr: String(x.fr) })), a: Date.now() });
+    for (const l of d.lists) if (/^c[a-z0-9]+$/.test(l.id) && Array.isArray(l.rows) && !own.some(o => o.id === l.id)) own.push({ id: l.id, name: String(l.name).slice(0, 60), rows: l.rows.slice(0, 1000).map(row), a: Date.now() });
     index();
     // ancienne version avec les mots HEC inclus : ses cartes p1-0… deviennent celles de la bibliothèque
     for (const c of Object.keys(d.prog)) { const m = c.match(/^p([1-4])-(\d+)$/); if (m && !byId[c] && LIB.some(b => b.id === 'hec' + m[1])) { addLib('hec' + m[1]); d.prog['cbhec' + m[1] + '-' + m[2]] = d.prog[c] } }
@@ -151,9 +152,10 @@ function check(text, q) {
   return f.some(x => x.length > 4 && lev(t, x) <= (x.length > 11 ? 2 : 1)) ? 2 : 0;
 }
 function mk(id, type, pool) {
+  if (byId[id].o) return { id, type: 'qcm', dir: 'ef', opts: byId[id].o };   // question à choix multiple : choix dans l'ordre d'origine
   const q = { id, type, dir: st.dir === 'mix' ? (Math.random() < .5 ? 'fe' : 'ef') : st.dir };
   if (type === 'write') return q;
-  const right = ans(q), verb = /^to /.test(byId[id].en), k = q.dir === 'fe' ? 'en' : 'fr', src = pool.length > 7 ? pool : [...pool, ...Object.values(byId)];
+  const right = ans(q), verb = /^to /.test(byId[id].en), k = q.dir === 'fe' ? 'en' : 'fr', src = (pool.length > 7 ? pool : [...pool, ...Object.values(byId)]).filter(c => !c.o);
   const o = [...new Set(shuf(src).sort((a, b) => (/^to /.test(b.en) === verb) - (/^to /.test(a.en) === verb)).filter(c => norm(c[k]) !== norm(right) && norm(c[k === 'en' ? 'fr' : 'en']) !== norm(ask(q))).map(c => c[k]))];
   if (type === 'tf') { q.truth = !o.length || Math.random() < .5; q.shown = q.truth ? right : o[0] } else q.opts = shuf([right, ...o.slice(0, 3)]);
   return q;
@@ -194,7 +196,8 @@ const go = () => { draw(); scrollTo(0, 0) };
 
 // ---------- affichage ----------
 const star = 'M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.600 3.100 1.200-6.200L3 9.600l6.300-.8z';
-const icons = id => `<span class="row" style="gap:0;flex-wrap:nowrap"><button class="ic" data-a="speak" data-id="${id}" aria-label="Écouter"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 8.500a5 5 0 010 7M19 6a9 9 0 010 12"/></svg></button><button class="ic" data-a="star" data-id="${id}" aria-pressed="${!!pr(id).s}" aria-label="Marquer d'une étoile"><svg viewBox="0 0 24 24"><path d="${star}"/></svg></button></span>`;
+const isQ = l => !!l.cards[0]?.o, long = c => c.o ? ' style="font-size:1.2rem;line-height:1.5"' : '';
+const icons = id => `<span class="row" style="gap:0;flex-wrap:nowrap"><button class="ic" ${byId[id]?.o ? 'hidden' : ''} data-a="speak" data-id="${id}" aria-label="Écouter"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 8.500a5 5 0 010 7M19 6a9 9 0 010 12"/></svg></button><button class="ic" data-a="star" data-id="${id}" aria-pressed="${!!pr(id).s}" aria-label="Marquer d'une étoile"><svg viewBox="0 0 24 24"><path d="${star}"/></svg></button></span>`;
 const opt = (o, v) => o.map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${t}</option>`).join('');
 const svg = (d, x = '') => `<svg viewBox="0 0 24 24" ${x} aria-hidden="true">${d}</svg>`;
 const I = {
@@ -228,7 +231,7 @@ const shell = body => `<header class="topbar"><button class="logo" data-a="home"
 <div class="shell"><nav><button class="tab" data-s="Accueil" data-a="home" ${st.v === 'home' ? 'aria-current="page"' : ''}>${I.home}Accueil</button><button class="tab" data-s="Progrès" data-a="game" ${st.v === 'game' ? 'aria-current="page"' : ''}>${svg('<path d="M5 20V11M12 20V4M19 20v-6"/>', 'class="ln"')}Mes progrès</button>${LIB.length ? `<button class="tab" data-s="Bibliothèque" data-a="lib" ${st.v === 'lib' ? 'aria-current="page"' : ''}>${I.lib}Bibliothèque</button>` : ''}<button class="tab" data-s="Créer" data-a="new">${I.plus}Créer une liste</button>${LOCAL ? `<button class="tab" data-s="Synchro" data-a="app" ${st.v === 'app' ? 'aria-current="page"' : ''}>${I.down}Synchro et installation</button>` : ''}${lists().length ? '<hr><p>Tes listes</p>' : ''}${lists().map(l => `<button data-a="pick" data-id="${l.id}" ${/set|path/.test(st.v) && l.id === st.list ? 'aria-current="page"' : ''}>${I.set}<span>${esc(l.name)}</span></button>`).join('')}</nav><div id="main">${st.q ? found() : body}</div></div>`;
 const found = () => { const q = norm(st.q), f = lists().filter(l => l.id !== 'all' && l.id !== 'mixhec').flatMap(l => l.cards).filter(c => !q || norm(c.en).includes(q) || norm(c.fr).includes(q)).slice(0, 80); return `<h1>Résultats</h1><p class="mute">${f.length ? f.length + (f.length > 1 ? ' mots trouvés' : ' mot trouvé') : 'Aucun mot trouvé.'}</p>${f.map(term).join('')}` };
 const duo = (no, yes, a, b, mid) => `<div class="duo"><button class="no" data-a="${no}">${I.prev}<span>Je ne connais pas</span><b>${a}</b></button><span class="row">${mid}</span><button class="yes" data-a="${yes}"><b>${b}</b><span>Je connais</span>${I.next}</button></div><p class="mute keys">Au clavier : ← je ne connais pas, → je connais, ↑ ou ↓ pour retourner la carte.</p>`;
-const face = () => { const C = L().cards, i = st.ci = Math.min(st.ci, C.length - 1), c = C[i], en = (st.dir === 'ef') !== st.cf; return `<div class="fc"><button class="flip" data-a="sflip" aria-label="Retourner la carte"><span class="big">${esc(c[en ? 'en' : 'fr'])}</span></button>${icons(c.id)}</div>${duo('sno', 'syes', st.cm.length, st.cj.length - st.cm.length, `<button class="rd" data-a="sprev" aria-label="Carte précédente" ${i ? '' : 'disabled'}>${I.undo}</button><b>${i + 1} / ${C.length}</b>`)}` };
+const face = () => { const C = L().cards, i = st.ci = Math.min(st.ci, C.length - 1), c = C[i], en = (!!c.o || st.dir === 'ef') !== st.cf; return `<div class="fc"><button class="flip" data-a="sflip" aria-label="Retourner la carte"><span class="big"${long(c)}>${esc(c[en ? 'en' : 'fr'])}</span></button>${icons(c.id)}</div>${duo('sno', 'syes', st.cm.length, st.cj.length - st.cm.length, `<button class="rd" data-a="sprev" aria-label="Carte précédente" ${i ? '' : 'disabled'}>${I.undo}</button><b>${i + 1} / ${C.length}</b>`)}` };
 const ASK = `Recopie tout le vocabulaire de cette photo, un mot par ligne, sous la forme : anglais = français
 N'ajoute rien d'autre, ni numéros ni commentaires.
 Ne corrige rien, et signale-moi à la fin les mots que tu n'arrives pas à lire.`;
@@ -260,10 +263,10 @@ const V = {
   set() {
     if (!L().cards.length) { st.v = 'home'; return V.home() }
     const l = L(), mine = own.some(o => o.id === l.id), g = (k, t, x) => { const c = l.cards.filter(c => pr(c.id).l === k && (!st.only || pr(c.id).s)); return c.length ? `<h3 class="g${k}">${t} (${c.length})</h3><p class="mute">${x}</p>${c.map(term).join('')}` : '' };
-    return shell(`<h1>${esc(title(l))}</h1><div class="modes"><button data-a="path">${I.path}Parcours</button>${MODES.map(([k, t]) => `<button data-a="${k}">${ico(k)}${t}</button>`).join('')}</div>
+    return shell(`<h1>${esc(title(l))}</h1><div class="modes"><button data-a="path">${I.path}Parcours</button>${MODES.filter(([k]) => k !== 'match' || !isQ(l)).map(([k, t]) => `<button data-a="${k}">${ico(k)}${t}</button>`).join('')}</div>
 <div id="face">${face()}</div>
-<div class="opt"><label>Sens<select id="dir">${opt([['fe', 'Français → anglais'], ['ef', 'Anglais → français'], ['mix', 'Les deux mélangés']], st.dir)}</select></label><label>Questions du mode Apprendre<select id="kind">${opt([['mix', 'Choix multiple, puis écrit'], ['qcm', 'Choix multiple seulement'], ['write', 'Écrit seulement']], st.kind)}</select></label></div>
-<div class="row sp th"><h2>Termes de cette liste (${l.cards.length})</h2><span class="seg"><button data-a="onlyall" aria-pressed="${!st.only}">Tous</button><button data-a="onlystar" aria-pressed="${!!st.only}">Étoilés</button></span></div>
+<div class="opt" ${isQ(l) ? 'hidden' : ''}><label>Sens<select id="dir">${opt([['fe', 'Français → anglais'], ['ef', 'Anglais → français'], ['mix', 'Les deux mélangés']], st.dir)}</select></label><label>Questions du mode Apprendre<select id="kind">${opt([['mix', 'Choix multiple, puis écrit'], ['qcm', 'Choix multiple seulement'], ['write', 'Écrit seulement']], st.kind)}</select></label></div>
+<div class="row sp th"><h2>${isQ(l) ? 'Questions' : 'Termes'} de cette liste (${l.cards.length})</h2><span class="seg"><button data-a="onlyall" aria-pressed="${!st.only}">Tous</button><button data-a="onlystar" aria-pressed="${!!st.only}">Étoilés</button></span></div>
 ${g(1, 'En cours d’apprentissage', 'Tu as commencé à apprendre ces termes. Continue comme ça !') + g(0, 'Pas encore étudiés', 'Tu n’as pas encore étudié ces termes.') + g(2, 'Maîtrisés', 'Tu connais ces termes. Ils reviendront pour une révision.') || '<p class="mute">Aucun terme étoilé dans cette liste.</p>'}
 <div class="row" style="margin-top:28px">${st.sure === 'share' ? `<span>Envoie cette liste à un ami. Ta progression n’est pas dedans.</span>${WEB ? '<button class="main" data-a="link">Envoyer un lien</button>' : ''}${LOCAL ? `<button ${WEB ? '' : 'class="main" '}data-a="send">Envoyer le fichier</button>` : ''}<button ${LOCAL ? '' : 'class="main" '}data-a="cplist">Copier le texte</button><button data-a="noo">Fermer</button><p class="mute" role="status" style="flex-basis:100%">${st.msg || 'Ton ami ouvre Quizy, clique sur « Créer », puis ouvre le fichier ou colle le texte.'}</p>` : st.sure ? `<span>${st.sure === 'del' ? 'Supprimer cette liste ?' : 'Remettre la progression de cette liste à zéro ?'}</span><button class="bad" data-a="yes">Oui</button><button data-a="noo">Non</button>` : `<button data-a="share">Partager la liste</button><button data-a="reset">Remettre à zéro</button>${mine ? '<button data-a="del">Supprimer la liste</button>' : ''}`}</div>`)
   },
@@ -273,23 +276,23 @@ ${g(1, 'En cours d’apprentissage', 'Tu as commencé à apprendre ces termes. C
     if (s.end) return `${head('Apprendre', 100)}<div class="w q"><h1>${s.only ? 'Erreurs revues' : 'Rien à réviser ici pour l’instant'}</h1><p>${s.only ? 'Tu as repassé tous ces mots.' : (s.step != null ? 'Tous les mots de cette étape sont maîtrisés' : 'Tous les mots de cette liste sont maîtrisés') + '. Ils reviendront tout seuls après 1, 3, 7, puis 16 jours.'}</p><button class="main" data-a="quit" data-focus>Retour à la liste</button></div>`;
     if (s.sum) return `${head(esc(L().name), pct(L()))}<div class="w q"><div class="won">${mascot(s.miss.length ? 'ok' : 'top')}<div><h1>${s.clear ? 'Étape terminée !' : s.miss.length ? 'Série terminée' : 'Sans faute !'}</h1><p>${s.n} mots travaillés, ${s.miss.length ? s.miss.length + ' à retravailler' : 'aucune erreur'}.</p></div></div><div class="stats"><div><b>+${s.gain}</b>XP gagnés</div><div><b>${Math.min(dayXp(day()), 9999)} / ${G.goal}</b>objectif du jour</div><div><b>${streak()}</b>${streak() > 1 ? 'jours' : 'jour'} de suite</div></div>${s.miss.length ? `<div class="list">${s.miss.map(i => term(byId[i])).join('')}</div>` : ''}<div class="row">${s.clear ? '<button class="main" data-a="quit" data-focus>Continuer le parcours</button>' : '<button class="main" data-a="round" data-focus>Série suivante</button><button data-a="quit">Terminer</button>'}</div></div>`;
     const q = s.q, r = s.res;
-    return `${head(`${s.i + 1} sur ${s.queue.length}`, s.i / s.queue.length * 100)}<div class="w q sheet"><div class="ask"><small>${q.dir === 'fe' ? 'Définition' : 'Terme'}</small><span class="big">${esc(ask(q))}</span>${q.dir === 'ef' ? `<button data-a="speak" data-id="${q.id}">Écouter</button>` : ''}</div><b class="lab">${r ? '' : q.type === 'write' ? 'Ta réponse' : 'Choisis la bonne réponse'}</b>
+    return `${head(`${s.i + 1} sur ${s.queue.length}`, s.i / s.queue.length * 100)}<div class="w q sheet"><div class="ask"><small>${byId[q.id].o ? 'Question' : q.dir === 'fe' ? 'Définition' : 'Terme'}</small><span class="big"${long(byId[q.id])}>${esc(ask(q))}</span>${q.dir === 'ef' && !byId[q.id].o ? `<button data-a="speak" data-id="${q.id}">Écouter</button>` : ''}</div><b class="lab">${r ? '' : q.type === 'write' ? 'Ta réponse' : 'Choisis la bonne réponse'}</b>
 ${q.type === 'write' ? (r ? '' : `<form id="fw" class="q" style="width:100%"><input id="aw" data-focus autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Ta réponse" placeholder="${q.dir === 'fe' ? 'Écris en anglais' : 'Écris en français'}" value="${esc(s.text)}"><div class="row"><button class="main">Répondre</button><button type="button" data-a="idk">Je ne sais pas</button></div></form>`)
       : `<div class="opts">${q.opts.map((o, i) => `<button data-a="opt" data-i="${i}" ${r ? 'disabled' : ''} class="${r ? o === ans(q) ? 'good' : o === r.given ? 'bad' : '' : ''}"><i>${i + 1}</i><span>${esc(o)}</span></button>`).join('')}</div>${r ? '' : '<div><button data-a="idk">Je ne sais pas</button></div>'}`}
-${r ? `<div class="fb ${r.r ? 'good' : 'bad'}" role="status"><b>${r.r ? `Juste${r.r === 1 ? '' : ', attention à l’orthographe'} <em>+${r.x} XP${s.combo > 2 ? `, ${s.combo} d’affilée` : ''}</em>` : r.given ? 'Pas encore' : 'La réponse à retenir'}</b>${r.r !== 1 && r.given ? `<span>Ta réponse : ${esc(r.given)}</span>` : ''}<strong>${esc(ans(q))}</strong></div><div class="row"><button class="main" data-a="next" data-focus>Continuer</button>${!r.r && r.given && q.type === 'write' ? '<button data-a="right">J’avais raison</button>' : ''}<button data-a="speak" data-id="${q.id}">Écouter</button></div>` : ''}</div>`
+${r ? `<div class="fb ${r.r ? 'good' : 'bad'}" role="status"><b>${r.r ? `Juste${r.r === 1 ? '' : ', attention à l’orthographe'} <em>+${r.x} XP${s.combo > 2 ? `, ${s.combo} d’affilée` : ''}</em>` : r.given ? 'Pas encore' : 'La réponse à retenir'}</b>${r.r !== 1 && r.given ? `<span>Ta réponse : ${esc(r.given)}</span>` : ''}<strong>${esc(ans(q))}</strong></div><div class="row"><button class="main" data-a="next" data-focus>Continuer</button>${!r.r && r.given && q.type === 'write' ? '<button data-a="right">J’avais raison</button>' : ''}<button data-a="speak" data-id="${q.id}" ${byId[q.id].o ? 'hidden' : ''}>Écouter</button></div>` : ''}</div>`
   },
   cards() {
     const s = st.s, id = s.ids[s.i];
     if (!id) return `${head('Cartes', 100)}<div class="w q"><h1>${s.ids.length ? 'Paquet terminé' : 'Aucun mot étoilé'}</h1><p>${s.ids.length ? `${s.ids.length - s.miss.length} ${s.ids.length - s.miss.length > 1 ? 'connus' : 'connu'}, ${s.miss.length} à revoir.` : 'Marque des mots d’une étoile dans la liste pour les retrouver ici.'}</p><div class="row">${s.miss.length ? '<button class="main" data-a="cmiss" data-focus>Revoir ceux que je ne connais pas</button>' : ''}<button data-a="cards">Tout reprendre</button></div></div>`;
-    const back = s.f, en = (st.dir === 'ef') !== back;
-    return `${head(`${s.i + 1} sur ${s.ids.length}`, s.i / s.ids.length * 100)}<div class="w q wide"><button class="flip" data-a="flip"><span class="big">${esc(byId[id][en ? 'en' : 'fr'])}</span></button>${duo('cno', 'cyes', s.miss.length, s.i - s.miss.length, `<button class="rd" data-a="cprev" aria-label="Carte précédente" ${s.i ? '' : 'disabled'}>${I.undo}</button>${icons(id)}`)}<div class="row" style="justify-content:center"><button data-a="cshuf">Mélanger</button><button data-a="cstar">Étoilées seulement</button></div></div>`
+    const back = s.f, en = (!!byId[id].o || st.dir === 'ef') !== back;
+    return `${head(`${s.i + 1} sur ${s.ids.length}`, s.i / s.ids.length * 100)}<div class="w q wide"><button class="flip" data-a="flip"><span class="big"${long(byId[id])}>${esc(byId[id][en ? 'en' : 'fr'])}</span></button>${duo('cno', 'cyes', s.miss.length, s.i - s.miss.length, `<button class="rd" data-a="cprev" aria-label="Carte précédente" ${s.i ? '' : 'disabled'}>${I.undo}</button>${icons(id)}`)}<div class="row" style="justify-content:center"><button data-a="cshuf">Mélanger</button><button data-a="cstar">Étoilées seulement</button></div></div>`
   },
-  testcfg: () => { const n = L().cards.length; return `${head('Test : ' + esc(L().name))}<form class="w q" id="ftest"><label>Nombre de questions<select id="tn">${[10, 20, 30].filter(x => x < n).map(x => `<option ${x === 20 ? 'selected' : ''}>${x}</option>`).join('')}<option value="${n}">Toutes (${n})</option></select></label><label>Type de questions<select id="tk">${opt([['mix', 'Mélange : écrit, choix multiple, vrai ou faux'], ['write', 'Écrit seulement'], ['qcm', 'Choix multiple seulement']], 'mix')}</select></label><button class="main">Commencer le test</button></form>` },
+  testcfg: () => { const n = L().cards.length; return `${head('Test : ' + esc(L().name))}<form class="w q" id="ftest"><label>Nombre de questions<select id="tn">${[10, 20, 30].filter(x => x < n).map(x => `<option ${x === 20 ? 'selected' : ''}>${x}</option>`).join('')}<option value="${n}">Toutes (${n})</option></select></label><label ${isQ(L()) ? 'hidden' : ''}>Type de questions<select id="tk">${opt([['mix', 'Mélange : écrit, choix multiple, vrai ou faux'], ['write', 'Écrit seulement'], ['qcm', 'Choix multiple seulement']], 'mix')}</select></label><button class="main">Commencer le test</button></form>` },
   test() {
     const s = st.s, D = s.done, note = D && Math.round(s.ok.filter(Boolean).length / s.qs.length * 200) / 10;
     return `${head('Test')}<form class="w q" id="fgo" style="padding-bottom:30px">${D ? `<div class="won">${mascot(note >= 16 ? 'top' : 'ok')}<h1>${String(note).replace('.', ',')} sur 20</h1></div><p>${s.ok.filter(Boolean).length} ${s.ok.filter(Boolean).length > 1 ? 'bonnes réponses' : 'bonne réponse'} sur ${s.qs.length}, +${s.gain} XP.</p><div class="row">${s.ok.every(Boolean) ? '' : '<button type="button" class="main" data-a="terr">Apprendre mes erreurs</button>'}<button type="button" data-a="testcfg">Nouveau test</button></div>` : ''}
 ${s.qs.map((q, i) => { const g = s.ans[i], b = (v, t) => `<button type="button" data-a="ta" data-i="${i}" data-v="${esc(v)}" ${D ? 'disabled' : ''} aria-pressed="${g === String(v)}" class="${D ? String(v) === (q.opts ? ans(q) : String(q.truth)) ? 'good' : g === String(v) ? 'bad' : '' : ''}">${esc(t)}</button>`;
-      return `<div class="item" id="q${i}"><small>${i + 1} sur ${s.qs.length}</small><b class="tq">${esc(ask(q))}${q.type === 'tf' ? ' = ' + esc(q.shown) : ''}</b>${q.type === 'write' ? `<input id="t${i}" data-t="${i}" ${D ? 'disabled' : ''} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Réponse ${i + 1}" value="${esc(g)}">` : `<div class="sel ${q.opts ? 'opts' : 'row'}">${q.opts ? q.opts.map(o => b(o, o)).join('') : b('true', 'Vrai') + b('false', 'Faux')}</div>`}${D ? `<div class="fb ${s.ok[i] ? 'good' : 'bad'}"><b>${s.ok[i] ? 'Juste' : 'Faux'}</b><span>${esc(ask(q))} = ${esc(ans(q))}</span></div>` : ''}</div>` }).join('')}
+      return `<div class="item" id="q${i}"><small>${i + 1} sur ${s.qs.length}</small><b class="tq"${long(byId[q.id])}>${esc(ask(q))}${q.type === 'tf' ? ' = ' + esc(q.shown) : ''}</b>${q.type === 'write' ? `<input id="t${i}" data-t="${i}" ${D ? 'disabled' : ''} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Réponse ${i + 1}" value="${esc(g)}">` : `<div class="sel ${q.opts ? 'opts' : 'row'}">${q.opts ? q.opts.map(o => b(o, o)).join('') : b('true', 'Vrai') + b('false', 'Faux')}</div>`}${D ? `<div class="fb ${s.ok[i] ? 'good' : 'bad'}"><b>${s.ok[i] ? 'Juste' : 'Faux'}</b><span>${byId[q.id].o ? 'Bonne réponse : ' + esc(ans(q)) : esc(ask(q)) + ' = ' + esc(ans(q))}</span></div>` : ''}</div>` }).join('')}
 ${D ? '' : '<button class="main">Corriger le test</button>'}</form>`
   },
   match() {
@@ -313,7 +316,7 @@ const judge = ok => {
 const lesson = i => start('learn', { step: i, back: 'path' });
 // Une liste partagée est un simple texte : « # Quizy : nom », puis un mot par ligne avec une tabulation
 const HEAD = /^\s*# Quizy : (.*)$/m, one = x => x.replace(/\s+/g, ' ').trim();
-const asText = l => ['# Quizy : ' + one(title(l)), ...l.cards.map(c => one(c.en) + '\t' + one(c.fr))].join('\n') + '\n';
+const asText = l => ['# Quizy : ' + one(title(l)), ...l.cards.map(c => c.o ? [one(c.en), c.o.indexOf(c.fr) + 1, ...c.o.map(one)].join('\t') : one(c.en) + '\t' + one(c.fr))].join('\n') + '\n';
 // Bibliothèque commune (biblio.js) : une liste ajoutée devient une liste normale, avec un identifiant fixe
 function syncBox() {
   const g = code.match(/.{4}/g)?.join('-');
@@ -331,6 +334,9 @@ const TITLE = /\n([^\n]+)\n\s*(?:(?:Groupes|Groups|Enregistrer|Save|Partager|Sha
 function read(text) {
   let t = '\n' + text.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ') + '\n', name = '', want = 0, skip = 0; const h = t.match(HEAD), q = t.match(PAGE);
   if (h) { name = h[1]; t = t.replace(HEAD, '') }
+  // QCM : question, numéro de la bonne réponse, puis les choix, séparés par des tabulations
+  const F = t.split('\n').filter(x => x.trim()).map(x => x.split('\t').map(one));
+  if (F.length && F.every(f => f.length > 3 && f.length < 9 && /^[1-6]$/.test(f[1]) && f[+f[1] + 1])) return { name: one(name).slice(0, 60), want: 0, skip: 0, inv: false, rows: F.slice(0, 1000).map(f => [f[0], f[+f[1] + 1], f.slice(2)]) };
   if (q) { want = +q[1]; const m = t.slice(0, q.index).match(TITLE); if (m) name = m[1]; t = t.slice(q.index + q[0].length) }
   let L = t.split('\n').map(x => x.replace(/^ +| +$/g, '')); const full = x => x.trim();
   L = L.filter(x => !JUNK.test(x.trim()));
@@ -352,11 +358,11 @@ function read(text) {
   const fr = k => out.filter(r => /[éèêàçùœîôâû]|^(les?|la|une?|des|du|se) |^(l|s|d)['’]/i.test(r[k])).length;
   return { name: one(name).slice(0, 60), want, skip, rows: out, inv: !h && fr(0) > 2 * fr(1) + 1 };
 }
-const pairs = s => { const r = read(s.tx), inv = s.inv ?? r.inv; return { ...r, inv, rows: r.rows.map(([a, b], i) => inv !== !!s.sw?.[i] ? { en: b, fr: a } : { en: a, fr: b }) } };
+const pairs = s => { const r = read(s.tx), inv = s.inv ?? r.inv; return { ...r, inv, rows: r.rows.map(([a, b, o], i) => o ? { en: a, fr: b, o } : inv !== !!s.sw?.[i] ? { en: b, fr: a } : { en: a, fr: b }) } };
 function preview() {
   const s = st.s; if (!s.tx.trim()) return ''; const r = pairs(s), n = r.rows.length; if (!n) return '<p class="mute">Aucun mot reconnu pour l’instant.</p>';
   const warn = r.want > n ? `La liste Quizlet a ${r.want} mots, mais ton texte en contient ${n}. Dans Quizlet, clique sur « Afficher plus » en bas de la liste, puis recopie la page.` : r.skip ? `${r.skip} ligne${r.skip > 1 ? 's' : ''} sans traduction : vérifie que les mots sont bien en face l’un de l’autre.` : '';
-  return `<div class="row sp"><h2 role="status">${n > 1 ? n + ' mots reconnus' : '1 mot reconnu'}</h2><button type="button" data-a="inv">Inverser les deux colonnes</button></div>${warn ? `<p class="bad fb">${warn}</p>` : ''}<div class="pv"><div class="pvr"><b>Anglais</b><b>Français</b><span></span></div>${r.rows.map((x, i) => `<div class="pvr"><span>${esc(x.en)}</span><span>${esc(x.fr)}</span><button type="button" class="ic" data-a="sw1" data-i="${i}" aria-label="Inverser cette ligne">⇄</button></div>`).join('')}</div>`;
+  return `<div class="row sp"><h2 role="status">${r.rows[0].o ? n + ' questions à choix multiple' : n > 1 ? n + ' mots reconnus' : '1 mot reconnu'}</h2><button type="button" ${r.rows[0].o ? 'hidden' : ''} data-a="inv">Inverser les deux colonnes</button></div>${warn ? `<p class="bad fb">${warn}</p>` : ''}<div class="pv"><div class="pvr"><b>${r.rows[0].o ? 'Question' : 'Anglais'}</b><b>${r.rows[0].o ? 'Bonne réponse' : 'Français'}</b><span></span></div>${r.rows.map((x, i) => `<div class="pvr"><span>${esc(x.en)}</span><span>${esc(x.fr)}</span><button type="button" class="ic" data-a="sw1" data-i="${i}" ${x.o ? 'hidden' : ''} aria-label="Inverser cette ligne">⇄</button></div>`).join('')}</div>`;
 }
 const fill = () => { const s = st.s, r = read(s.tx); if (r.name && (!s.nm || s.nm === s.auto)) $('#nm').value = s.nm = s.auto = r.name; $('#pv').innerHTML = preview() };
 // Lien de partage : la liste est compressée dans l'adresse, après le #, et n'est jamais envoyée à un serveur
